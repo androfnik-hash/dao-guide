@@ -19,6 +19,8 @@ public partial class MainWindow
     {
         Page.Children.Add(Text("1. Выберите папки", "Subheading"));
         var result = new StackPanel();
+        var catalogPanel = new StackPanel();
+        ShowComponentCatalog(catalogPanel, ComponentCatalog.Unchecked());
         var game = FolderField("Папка игры", gamePath);
         var documents = FolderField("Папка BioWare\\Dragon Age", documentsPath);
         var notice = Text("Проверка читает только выбранные папки. Изменения требуют отдельного подтверждения.");
@@ -30,6 +32,7 @@ public partial class MainWindow
             gamePath = game.Text;
             documentsPath = documents.Text;
             result.Children.Clear();
+            ShowComponentCatalog(catalogPanel, ComponentCatalog.Unchecked());
             notice.Text = "Проверьте выбранные папки. Настройки игры пока не менялись.";
         }
         game.TextChanged += (_, _) => Clear();
@@ -50,9 +53,11 @@ public partial class MainWindow
         void Scan()
         {
             result.Children.Clear();
+            ShowComponentCatalog(catalogPanel, ComponentCatalog.Unchecked());
             TryStep(() =>
             {
                 var prep = new Preparation(game.Text, documents.Text, Path.GetDirectoryName(path)!);
+                ShowComponentCatalog(catalogPanel, prep.ComponentCatalog());
                 var checks = prep.Diagnostics();
                 notice.Text = "Проверка завершена. Наличие файлов не подтверждает работоспособность или лицензию.";
                 result.Children.Add(Text("2. Результаты проверки", "Subheading"));
@@ -78,7 +83,29 @@ public partial class MainWindow
         scan.SetResourceReference(BackgroundProperty, "Wine");
         Page.Children.Add(scan);
         Page.Children.Add(result);
+        Page.Children.Add(catalogPanel);
     }
+
+    private void ShowComponentCatalog(StackPanel panel, IReadOnlyList<ComponentCheck> components)
+    {
+        panel.Children.Clear();
+        panel.Children.Add(Text("Каталог компонентов подготовки", "Subheading"));
+        panel.Children.Add(Text("Каталог справочный. Версии указаны по источникам, не по установленным файлам. Мастер ничего не загружает и не устанавливает. Обнаруженный признак не подтверждает работоспособность или лицензию."));
+        foreach (var item in components)
+        {
+            var c = item.Component;
+            var status = item.Status switch
+            {
+                ComponentStatus.Detected => "Обнаружен признак",
+                ComponentStatus.Absent => "Признак не найден",
+                _ => "Не подтверждено"
+            };
+            panel.Children.Add(Text(c.Title + " · " + status, "Subheading"));
+            panel.Children.Add(Text("Автор: " + c.Author + "\nВерсия: " + c.Version + "\n" + item.Evidence + "\n" + c.Note + "\n" + c.Rights));
+            panel.Children.Add(Button("Источник ↗", () => External(c.SourceUrl), "Link"));
+        }
+    }
+
 
     private TextBox FolderField(string label, string value)
     {
