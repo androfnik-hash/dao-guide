@@ -1,0 +1,12 @@
+.tools/
+artifacts/
+**/obj/
+**/bin/
+.vs/
+*.user
+*.das
+*.daz
+*.log
+progress.json
+graphify-out/
+.graphify*
