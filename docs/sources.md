@@ -1,0 +1,15 @@
+# Источники и права
+
+| Материал | Автор / источник | Применение |
+|---|---|---|
+| [Галерея Ultimate Edition](https://store.steampowered.com/app/47810/Dragon_Age_Origins__Ultimate_Edition/) | BioWare / Electronic Arts, Steam | Ссылка на страницу. Право на распространение отдельных кадров не установлено. |
+| [Политика EA](https://help.ea.com/en/articles/security-and-rules/ea-content-policy/) | Electronic Arts | Условия личных проектов. Перед использованием кадра проверить его происхождение и права автора. |
+| [Руководство для ПК](https://eaassets-a.akamaihd.net/eahelp/manuals/dragon-age-origins-manuals_PC.pdf) | BioWare / EA | Сверка механик. Собственный текст и ссылка. |
+| [Подготовка игры](https://steamcommunity.com/sharedfiles/filedetails/?id=3306364602) | foreveralone, Steam | Имена утилит и параметров, признаки модулей. Инструкции адаптированы. Внешние архивы не проверены. |
+| Русское руководство для ПК, страницы PDF 6, 17–18 | BioWare / EA, предоставленный экземпляр | Сверка паузы и тактик. PDF не включён в сборку. |
+| [4GB Patch](https://ntcore.com/software/4gb-patch/) | NTCore | Авторская страница. Совместимость с конкретной сборкой игры не подтверждена. |
+| [Языковые параметры](https://forums.ea.com/discussions/dragon-age-franchise-discussion-en/change-the-language-from-germany-to-english-on-dragon-age-origins/7237196/replies/7237200) | EA Forums, обсуждение игроков | Пример en-us. Состав языковых файлов зависит от установки. |
+| [FtG UI](https://www.nexusmods.com/dragonage/mods/73?tab=docs) | Nexus Mods, документация автора | Страница найдена в поиске, прямой запрос не прошёл. |
+| [Qwinn](https://www.nexusmods.com/dragonage/mods/4689), [Blick](https://www.nexusmods.com/dragonage/mods/6558), [Community Patch](https://www.nexusmods.com/dragonage/mods/7165) | Авторы модификаций, Nexus Mods | Поиск подтвердил названия и адреса. Страницы напрямую недоступны при проверке. Совместимость с RU и комбинации требуют отдельной проверки. |
+
+Рамки и оформление созданы в XAML. В сборке нет игровых изображений, генераций, сторонних шрифтов и файлов модов. Для будущего кадра фиксировать оригинал, автора, условия использования, дату проверки и способ атрибуции.
