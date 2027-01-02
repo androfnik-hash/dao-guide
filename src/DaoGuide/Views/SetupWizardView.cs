@@ -98,6 +98,7 @@ public partial class MainWindow
                     break;
                 case 2:
                     Page.Children.Add(Text("Для чего: официальные бонусы, предметы и небольшие дополнения из выбранных вами легальных локальных DAZIP. Файлы издателя не встроены в программу."));
+                    DazipCachePanel(prep, "promo-dlc");
                     LocalDazipSelection(notice);
                     DazipInstructions(prep, notice);
                     break;
@@ -110,12 +111,14 @@ public partial class MainWindow
                 case 4:
                     Page.Children.Add(Text("Для чего: русские тексты отдельных DLC. Перевод текста не гарантирует русскую озвучку DLC. Пользуйтесь только локальными файлами, на которые у вас есть права."));
                     ShowWizardComponents(prep, "localisation-dlc");
+                    DazipCachePanel(prep, "ru-dlc");
                     LocalDazipSelection(notice);
                     DazipInstructions(prep, notice);
                     break;
                 case 5:
                     Page.Children.Add(Text("Необязательное отдельное приключение A Tale of Orzammar. Можно пропустить, если оно не требуется. Официальное наличие/работоспособность проверяется в игре."));
                     ShowWizardComponents(prep, "tale");
+                    DazipCachePanel(prep, "tale-orzammar");
                     LocalDazipSelection(notice);
                     DazipInstructions(prep, notice);
                     break;
@@ -222,7 +225,22 @@ public partial class MainWindow
 
     private void DazipInstructions(Preparation prep, TextBlock notice)
     {
-        Page.Children.Add(Text("1. Закройте игру.\n2. Откройте DAUpdater из выбранной папки игры.\n3. В нём нажмите выбор DAZIP, укажите свои проверенные локальные файлы, выберите нужные позиции.\n4. Установите их в утилите вручную. Не перемещайте всю папку AddIns и не удаляйте существующие модули.\n5. Закройте DAUpdater, перепроверьте признаки, затем проверьте доступность в игре."));
+        Page.Children.Add(Text("DAUpdater: порядок действий", "Subheading"));
+        // Original schematic, not copied screenshots and not a simulation of DAUpdater's real UI.
+        string[] instructions = ["Закройте игру.", "Откройте DAUpdater из выбранной папки игры.",
+            "В DAUpdater выберите свои проверенные DAZIP и нужные позиции.",
+            "Установите вручную в утилите. Не перемещайте всю папку AddIns и не удаляйте модули.",
+            "Закройте DAUpdater и перепроверьте признаки. Проверьте доступность в игре."];
+        for (int i = 0; i < instructions.Length; i++)
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
+            var number = new Border { Width = 36, Height = 36, CornerRadius = new CornerRadius(18),
+                Background = (System.Windows.Media.Brush)FindResource("Wine"), Margin = new Thickness(0, 0, 10, 0),
+                Child = new TextBlock { Text = (i + 1).ToString(), FontSize = 17, TextAlignment = TextAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center, Foreground = (System.Windows.Media.Brush)FindResource("Gold") } };
+            DockPanel.SetDock(number, Dock.Left);
+            row.Children.Add(number); row.Children.Add(Text(instructions[i])); Page.Children.Add(row);
+        }
         ToolCard(prep, GameTool.Daupdater, "DAUpdater · ручной выбор пакетов", notice);
     }
 }

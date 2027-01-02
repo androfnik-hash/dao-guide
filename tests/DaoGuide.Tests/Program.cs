@@ -61,6 +61,7 @@ RuntimeTermsTests.Run(Check);
 RouteTests.Run(Check);
 RouteTests.Integrated(Check);
 SetupWizardTests.Run(Check);
+DazipCacheTests.Run(Check);
 File.WriteAllText(path, "{");
 try
 {
