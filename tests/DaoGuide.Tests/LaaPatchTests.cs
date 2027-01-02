@@ -151,7 +151,7 @@ static class LaaPatchTests
         File.WriteAllText(exe + ":alternate", "ADS fixture");
         check(Rejected(() => service.Preview()), "LAA refuses named NTFS streams");
         // Independent transaction fixtures for each crash checkpoint.
-        void RecoveryFixture(LaaCheckpoint cut, bool rollbackCut, bool afterMove)
+        void RecoveryFixture(LaaCheckpoint cut, bool rollbackCut, bool afterMove, bool between = false)
         {
             string sub = Path.Combine(root, cut.ToString());
             string g = Path.Combine(sub, "game"), d = Path.Combine(sub, "BioWare", "Dragon Age"),
@@ -167,17 +167,19 @@ static class LaaPatchTests
             var result = rollbackCut ? interrupted.Rollback(first.Id!) : first;
             check(result.State == PackageResult.NeedsRecovery && result.Id != null, "LAA interrupted intent: " + cut);
             string id = result.Id!;
+            if (between)
+                stable = new LaaPatch(Preparation.ForLaaRecovery(g, d, st, () => false));
             string intentPath = Path.Combine(st, "laa-transactions", id + ".json");
             byte[] intentBytes = File.ReadAllBytes(intentPath);
             var state = stable.Inspect(id);
             var listed = stable.List();
-            var expected = rollbackCut ? (afterMove ? PackageResult.RolledBack : PackageResult.Committed)
+            var expected = between ? PackageResult.NeedsRecovery : rollbackCut ? (afterMove ? PackageResult.RolledBack : PackageResult.Committed)
                 : (afterMove ? PackageResult.Committed : PackageResult.Prepared);
-            bool canRollback = expected == PackageResult.Committed;
+            bool canRollback = expected == PackageResult.Committed || between;
             check(state.State == expected && state.CanRollback == canRollback
                 && listed.Count == 1 && listed[0] == state, "LAA journal reconciled read-only: " + cut);
             var expectedBytes = rollbackCut ? (afterMove ? original : patched) : (afterMove ? patched : original);
-            check(File.ReadAllBytes(x).SequenceEqual(expectedBytes) && intentBytes.SequenceEqual(File.ReadAllBytes(intentPath)),
+            check((between ? !File.Exists(x) : File.ReadAllBytes(x).SequenceEqual(expectedBytes)) && intentBytes.SequenceEqual(File.ReadAllBytes(intentPath)),
                 "LAA reconciliation did not move files or rewrite journal: " + cut);
             if (canRollback)
             {
@@ -189,8 +191,10 @@ static class LaaPatchTests
         }
         RecoveryFixture(LaaCheckpoint.BeforeApplyReplace, false, false);
         RecoveryFixture(LaaCheckpoint.AfterApplyReplace, false, true);
+        RecoveryFixture(LaaCheckpoint.BetweenApplyMoves, false, false, between: true);
         RecoveryFixture(LaaCheckpoint.BeforeRollbackReplace, true, false);
         RecoveryFixture(LaaCheckpoint.AfterRollbackReplace, true, true);
+        RecoveryFixture(LaaCheckpoint.BetweenRollbackMoves, true, false, between: true);
         var aliasGame = Path.Combine(root, "A Long Directory For Alias Testing");
         var aliasExe = Path.Combine(aliasGame, "bin_ship", "DAOrigins.exe");
         Directory.CreateDirectory(Path.GetDirectoryName(aliasExe)!);
@@ -320,6 +324,28 @@ static class LaaPatchTests
                 && aclService.Rollback(changedInstall.Id!).State == PackageResult.Blocked,
                 "LAA semantic ACE mask/type change remains blocked");
         }
+        string raceRoot = Path.Combine(root, "race"), raceGame = Path.Combine(raceRoot, "game"),
+            raceDocs = Path.Combine(raceRoot, "BioWare", "Dragon Age"), raceStore = Path.Combine(raceRoot, "store"),
+            raceExe = Path.Combine(raceGame, "bin_ship", "DAOrigins.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(raceExe)!);
+        Directory.CreateDirectory(Path.Combine(raceGame, "packages", "core"));
+        Directory.CreateDirectory(raceDocs);
+        File.WriteAllBytes(raceExe, original);
+        var racePrep = new Preparation(raceGame, raceDocs, raceStore, () => false);
+        var race = LaaPatch.ForTests(racePrep, checkpoint =>
+        {
+            if (checkpoint == LaaCheckpoint.BetweenApplyMoves)
+                using (var competing = new FileStream(raceExe, FileMode.CreateNew, FileAccess.Write)) competing.Write(different);
+        });
+        var raceResult = race.Apply(race.Preview());
+        check(raceResult.State == PackageResult.NeedsRecovery && raceResult.Id != null,
+            "LAA concurrent target creation leaves authenticated recovery");
+        check(File.ReadAllBytes(raceExe).SequenceEqual(different)
+            && new LaaPatch(racePrep).Inspect(raceResult.Id!).CanRollback == false
+            && new LaaPatch(racePrep).Rollback(raceResult.Id!).State == PackageResult.Blocked,
+            "LAA competing target preserved, no overwrite or rollback");
+        check(File.ReadAllBytes(Path.Combine(raceRoot, ".DaoGuide-LAA-" + raceResult.Id, "displaced.bin")).SequenceEqual(original),
+            "LAA displaced original retained after target conflict");
         // Cleanup is intentionally left to the test harness; no real game path is ever accessed.
     }
 }

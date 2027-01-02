@@ -22,6 +22,13 @@ public sealed partial class Preparation
     private readonly string exe;
 
     public Preparation(string game, string documents, string store, Func<bool>? running = null)
+        : this(game, documents, store, running, false) { }
+
+    // Only the LAA journal recovery flow may open a validated game root with missing EXE.
+    internal static Preparation ForLaaRecovery(string game, string documents, string store, Func<bool>? running = null)
+        => new(game, documents, store, running, true);
+
+    private Preparation(string game, string documents, string store, Func<bool>? running, bool laaRecovery)
     {
         Game = SafePath(game);
         Documents = SafePath(documents);
@@ -32,10 +39,22 @@ public sealed partial class Preparation
             !string.Equals(Path.GetFileName(Path.GetDirectoryName(Documents)), "BioWare", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException(@"Выберите папку BioWare\Dragon Age в документах.");
         exe = SafePath(Path.Combine(Game, @"bin_ship\DAOrigins.exe"));
-        if (!File.Exists(exe) || !Directory.Exists(SafePath(Path.Combine(Game, @"packages\core"))))
+        if (!Directory.Exists(SafePath(Path.Combine(Game, @"packages\core"))) ||
+            !Directory.Exists(SafePath(Path.Combine(Game, "bin_ship"))))
             throw new InvalidDataException("Выберите корневую папку игры с bin_ship и packages.");
         Ini = SafePath(Path.Combine(Documents, @"Settings\DragonAge.ini"));
-        _ = AddressFlag();
+        if (File.Exists(exe)) _ = AddressFlag();
+        else
+        {
+            if (!laaRecovery || !Directory.Exists(SafePath(Path.Combine(this.store, "laa-transactions"))))
+                throw new InvalidDataException("DAOrigins.exe не найден. Обычная подготовка недоступна.");
+            try
+            {
+                _ = File.GetAttributes(exe);
+                throw new InvalidDataException("Восстановление LAA допустимо только при действительно отсутствующем EXE.");
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { }
+        }
     }
 
     internal static string SafePath(string path)
