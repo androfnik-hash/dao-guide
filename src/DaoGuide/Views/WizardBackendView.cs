@@ -216,6 +216,71 @@ public partial class MainWindow
         _ => "требуется проверка восстановления"
     };
 
+    // The usual Preparation validation intentionally refuses a missing game executable.
+    // If an interrupted LAA operation caused that absence, expose only read-only verification
+    // and a separately confirmed, authenticated recovery. Never launch anything from this mode.
+    private bool TryMissingLaaRecovery(SetupWizard state, string store)
+    {
+        if (state.CompletionAt(0) != WizardCompletion.Manual || string.IsNullOrEmpty(state.Game)
+            || string.IsNullOrEmpty(state.Documents)) return false;
+        Preparation recoveryPrep;
+        IReadOnlyList<LaaRecovery> reports;
+        LaaPatch patch;
+        try
+        {
+            string target = Preparation.SafePath(Path.Combine(state.Game, @"bin_ship\DAOrigins.exe"));
+            if (File.Exists(target)) return false;
+            recoveryPrep = Preparation.ForLaaRecovery(state.Game, state.Documents, store);
+            patch = new LaaPatch(recoveryPrep);
+            reports = patch.List();
+            if (reports.Count == 0) return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
+            or ArgumentException or NotSupportedException)
+        { return false; }
+
+        Page.Children.Add(Text("Восстановление 4GB · исполняемый файл отсутствует", "Heading"));
+        Page.Children.Add(Text("Не запускайте игру и не устанавливайте другие компоненты. Если операция была прервана, сначала восстановите оригинальный DAOrigins.exe. Здесь доступны только чтение журнала и отдельно подтверждённое безопасное восстановление. Неоднозначные записи требуют ручной проверки, без автоматических перемещений."));
+        var status = Text("Свежая проверка журнала выполнена без записи.");
+        var details = new StackPanel();
+        foreach (var report in reports)
+        {
+            Page.Children.Add(Text((string.IsNullOrEmpty(report.Id) ? "Журнал" : report.Id) + " · " + LocalState(report.State)));
+            if (string.IsNullOrEmpty(report.Id)) { Page.Children.Add(Text(report.Message)); continue; }
+            var key = report.Id;
+            Page.Children.Add(Button("Проверить запись " + key, () =>
+            {
+                details.Children.Clear();
+                WizardOperation("Проверка прерванной LAA", _ => patch.Inspect(key), verified =>
+                {
+                    details.Children.Add(Text(LocalState(verified.State) + ": " + verified.Message));
+                    if (!string.IsNullOrEmpty(verified.BackupPath))
+                        details.Children.Add(Text("Резервная копия: " + verified.BackupPath));
+                    if (!verified.CanRollback) return;
+                    details.Children.Add(Button("Восстановить оригинал 4GB", () =>
+                    {
+                        if (!Confirm("Восстановить только проверенный оригинальный DAOrigins.exe?", recoveryPrep.Game,
+                            key + "\nИгра должна быть закрыта. Никаких других файлов не изменяем.")) return;
+                        details.Children.Clear();
+                        WizardOperation("Восстановление оригинала LAA", _ => patch.Rollback(key), outcome =>
+                        {
+                            status.Text = LocalState(outcome.State) + ": " + outcome.Message;
+                            if (outcome.State == PackageResult.RolledBack)
+                            {
+                                advancedPreparation = false;
+                                Dispatcher.BeginInvoke(new Action(() => { Render(); Status.Text = outcome.Message; }));
+                            }
+                        }, status, false);
+                    }));
+                }, status, false);
+            }));
+        }
+        Page.Children.Add(status);
+        Page.Children.Add(details);
+        Page.Children.Add(Button("Повторить чтение журнала", Render, "Link"));
+        return true;
+    }
+
     private void LaaPanel(Preparation prep)
     {
         Page.Children.Add(Text("4GB / Large Address Aware", "Subheading"));

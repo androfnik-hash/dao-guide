@@ -14,12 +14,6 @@ public partial class MainWindow
 
     private void ShowPreparation()
     {
-        if (advancedPreparation)
-        {
-            Page.Children.Add(Button("Вернуться в мастер подготовки", () => { advancedPreparation = false; Render(); }));
-            ShowAdvancedPreparation();
-            return;
-        }
         try { if (wizard == null) { wizard = SetupWizard.Load(WizardPath); if (wizard.Game.Length > 0) gamePath = wizard.Game; if (wizard.Documents.Length > 0) documentsPath = wizard.Documents; } }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
@@ -29,6 +23,13 @@ public partial class MainWindow
         }
         var state = wizard;
         var store = Path.GetDirectoryName(path)!;
+        if (TryMissingLaaRecovery(state, store)) return;
+        if (advancedPreparation)
+        {
+            Page.Children.Add(Button("Вернуться в мастер подготовки", () => { advancedPreparation = false; Render(); }));
+            ShowAdvancedPreparation();
+            return;
+        }
         var prep = state.ValidateResume(store);
         var step = SetupWizard.Steps[state.Index];
         Page.Children.Add(Text($"Мастер подготовки · шаг {state.Index + 1} из {SetupWizard.Steps.Count}", "Subheading"));
