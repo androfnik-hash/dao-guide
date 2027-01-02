@@ -12,7 +12,7 @@ namespace DaoGuide;
 // https://learn.microsoft.com/en-us/windows/win32/secauthz/security-descriptor-control
 internal static class LaaSecurity
 {
-    private sealed record Description(string Owner, string Group, int Flags, string Fingerprint);
+    internal sealed record Description(string Owner, string Group, int Flags, string Fingerprint, int Revision, int Count, string AclDigest, string AceDigest);
     private const uint OwnerGroupDacl = 7;
 
     [DllImport("advapi32.dll")]
@@ -61,10 +61,20 @@ internal static class LaaSecurity
             writer.Write(orderedAcl.Length);
             writer.Write(orderedAcl);
         }
-        return new(raw.Owner.Value, raw.Group.Value, flags, Convert.ToHexString(SHA256.HashData(buffer.ToArray())));
+        using var aceBuffer = new MemoryStream();
+        using (var writer = new BinaryWriter(aceBuffer, System.Text.Encoding.UTF8, leaveOpen: true))
+            foreach (GenericAce ace in acl)
+            {
+                byte[] entry = new byte[ace.BinaryLength];
+                ace.GetBinaryForm(entry, 0);
+                writer.Write(entry.Length);
+                writer.Write(entry);
+            }
+        return new(raw.Owner.Value, raw.Group.Value, flags, Convert.ToHexString(SHA256.HashData(buffer.ToArray())),
+            acl.Revision, acl.Count, Convert.ToHexString(SHA256.HashData(orderedAcl)), Convert.ToHexString(SHA256.HashData(aceBuffer.ToArray())));
     }
 
-    private static Description Capture(SafeFileHandle handle)
+    internal static Description Capture(SafeFileHandle handle)
     {
         uint result = GetSecurityInfo(handle, 1, OwnerGroupDacl, out var owner, out var group,
             out var dacl, IntPtr.Zero, out var descriptor);
@@ -84,15 +94,24 @@ internal static class LaaSecurity
 
     internal static string Fingerprint(SafeFileHandle handle) => Capture(handle).Fingerprint;
 
-    internal static string Fingerprint(string path)
+    internal static string Fingerprint(string path) => Capture(path).Fingerprint;
+
+    internal static Description Capture(string path)
     {
         using var handle = PackageFileSafety.OpenMetadata(path, false, pin: true);
         var identity = PackageFileSafety.Evidence(handle, false);
-        string fingerprint = Fingerprint(handle);
+        var description = Capture(handle);
         if (PackageFileSafety.Evidence(handle, false) != identity || PackageFileSafety.Evidence(path, false) != identity)
             throw Bad("Права файла изменились при сверке.");
-        return fingerprint;
+        return description;
     }
+
+    // Diagnostic categories only: no SID, ACL bytes, security hash or paths enter CI logs.
+    internal static string Difference(Description before, Description after) =>
+        $"ownerEq={before.Owner == after.Owner};groupEq={before.Group == after.Group};" +
+        $"flags={before.Flags:X4}/{after.Flags:X4};revision={before.Revision}/{after.Revision};" +
+        $"count={before.Count}/{after.Count};aclEq={before.AclDigest == after.AclDigest};" +
+        $"aceEq={before.AceDigest == after.AceDigest}";
 
     // Only the newly-created staged replacement is written, never the existing game EXE.
     // If ACLs cannot be copied with current rights or exact semantics differ, fail closed.

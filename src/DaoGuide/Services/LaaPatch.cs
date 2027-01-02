@@ -232,7 +232,8 @@ internal sealed class LaaPatch(Preparation prep)
                 using var original = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
                 checkpoint = "inspect-original";
                 var snapshot = Inspect(original, target);
-                string originalSecurity = LaaSecurity.Fingerprint(original.SafeFileHandle);
+                var originalDescription = LaaSecurity.Capture(original.SafeFileHandle);
+                string originalSecurity = originalDescription.Fingerprint;
                 if (approved != snapshot.Plan) return Block("Предпросмотр устарел. Повторите проверку.");
                 if (approved.AlreadyEnabled) return new(PackageResult.NoChanges, null, "Флаг уже установлен.");
                 if ((snapshot.Identity.Attributes & (uint)FileAttributes.ReadOnly) != 0)
@@ -299,7 +300,12 @@ internal sealed class LaaPatch(Preparation prep)
                 checkpoint = "verify-replacement-identity";
                 if (!SameObject(patched, stageId)) throw Bad("Идентичность установленного файла не совпала.");
                 checkpoint = "verify-replacement-security";
-                if (LaaSecurity.Fingerprint(target) != originalSecurity) throw Bad("Метаданные безопасности установленного файла не совпали.");
+                var targetDescription = LaaSecurity.Capture(target);
+                if (targetDescription.Fingerprint != originalSecurity)
+                {
+                    checkpoint += ":" + LaaSecurity.Difference(originalDescription, targetDescription);
+                    throw Bad("Метаданные безопасности установленного файла не совпали.");
+                }
                 checkpoint = "verify-replacement-attributes";
                 if (patched.Attributes != snapshot.Identity.Attributes) throw Bad("Атрибуты установленного файла не совпали.");
                 checkpoint = "verify-replacement-hash";
