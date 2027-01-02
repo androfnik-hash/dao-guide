@@ -74,5 +74,5 @@ public sealed class Guide(Article[] articles)
         Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps &&
         uri.IsDefaultPort && uri.UserInfo.Length == 0 &&
         uri.Host is "steamcommunity.com" or "store.steampowered.com" or "www.nexusmods.com"
-            or "eaassets-a.akamaihd.net" or "ntcore.com" or "forums.ea.com";
+            or "eaassets-a.akamaihd.net" or "ntcore.com" or "forums.ea.com" or "help.ea.com";
 }

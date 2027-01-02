@@ -59,6 +59,37 @@ static class PreparationTests
             && Rejected(() => new Preparation(game, docs + "\\..\\Dragon Age", store, () => false)), "Foreign paths refused");
         check(prep.Diagnostics().Any(s => s.Contains("PatchFixRuDAO") && s.Contains("обнаружен"))
             && prep.Diagnostics().Any(s => s.Contains("DAO_PRC_LEL")), "DLC and mod locations");
+        var catalog = prep.ComponentCatalog();
+        check(catalog.Count == 9 && catalog.Select(c => c.Component.Id).Distinct().Count() == 9, "Catalog unique IDs and complete scope");
+        check(catalog.All(c => Guide.IsAllowed(c.Component.SourceUrl) && c.Component.Author.Length > 0
+            && c.Component.Version.Length > 0 && c.Component.Rights.Length > 0), "Catalog provenance and rights");
+        check(catalog.Single(c => c.Component.Id == "laa").Status == ComponentStatus.Detected
+            && catalog.Single(c => c.Component.Id == "fix-ru").Status == ComponentStatus.Detected
+            && catalog.Single(c => c.Component.Id == "tale").Status == ComponentStatus.Absent
+            && catalog.Single(c => c.Component.Id == "fix-multi").Status == ComponentStatus.Unknown, "Conservative installation indicators");
+        check(ComponentCatalog.Unchecked().All(c => c.Status == ComponentStatus.Unknown), "Catalog works before path selection");
+        check(catalog.Where(c => c.Component.Id is "fix-ru" or "fix-multi").All(c => c.Component.Note.Contains("Не совмещать")), "Alternative fixes warning");
+        check(catalog.Single(c => c.Component.Id == "localisation-dlc").Status == ComponentStatus.Unknown, "Unverified DLC localisation stays unknown");
+        WriteHeader(false);
+        check(prep.ComponentCatalog().Single(c => c.Component.Id == "laa").Status == ComponentStatus.Absent, "Catalog LAA clear");
+        WriteHeader(true);
+        var originalCatalogIni = File.ReadAllBytes(ini);
+        _ = prep.ComponentCatalog();
+        check(originalCatalogIni.SequenceEqual(File.ReadAllBytes(ini)) && !Directory.Exists(store), "Catalog remains read-only");
+
+        var missingDocs = Path.Combine(root, "Missing", "BioWare", "Dragon Age");
+        var missingPrep = new Preparation(game, missingDocs, store, () => false);
+        check(missingPrep.ComponentCatalog().Single(c => c.Component.Id == "tale").Status == ComponentStatus.Unknown,
+            "Missing root does not imply absence");
+        Directory.CreateDirectory(Path.Combine(game, "packages", "core", "audio", "vo", "ru-ru"));
+        check(prep.ComponentCatalog().Single(c => c.Component.Id == "localisation-base").Status == ComponentStatus.Detected
+            && prep.ComponentCatalog().Single(c => c.Component.Id == "localisation-dlc").Status == ComponentStatus.Unknown,
+            "Partial base localisation never proves DLC localisation");
+        check(catalog.Where(c => c.Component.Id.StartsWith("fix-") || c.Component.Id == "ftg")
+            .All(c => new Uri(c.Component.SourceUrl).Host == "www.nexusmods.com"), "Mod references only Nexus");
+        check(!Guide.IsAllowed("https://help.ea.com.invalid/") && !Guide.IsAllowed("https://help.ea.com@invalid.example/"),
+            "EA documentation host exact and no user credentials");
+
         var initial = "[Game Options]\r\n; тест\r\n  Locale = en-us  ; text\r\nVOLanguage=en-us\r\nDisableIntroMovies=0\r\nOther=3\r\n";
         foreach (var encoding in new Encoding[] { new UTF8Encoding(true), Encoding.Unicode, Encoding.BigEndianUnicode, new UTF8Encoding(false) })
         {
