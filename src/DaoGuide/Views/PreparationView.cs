@@ -62,6 +62,7 @@ public partial class MainWindow
                 notice.Text = "Проверка завершена. Наличие файлов не подтверждает работоспособность или лицензию.";
                 result.Children.Add(Text("2. Результаты проверки", "Subheading"));
                 result.Children.Add(Text(string.Join("\n", checks)));
+                ArchivePreviewPanel(prep, result);
                 if (File.Exists(prep.Ini)) SettingsPlan(prep, result, Scan);
                 result.Children.Add(Text("Утилиты игры · ручной шаг", "Subheading"));
                 result.Children.Add(Text("Проверьте целостность игры через Steam. Для отсутствующих DLC проверьте утилиты redist. DAUpdater открывает выбранные вами легальные DAZIP. Мастер показывает файлы, запуск остаётся за вами."));

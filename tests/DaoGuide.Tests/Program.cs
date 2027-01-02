@@ -53,6 +53,7 @@ Check(!fixture.Open("secret", true) && fixture.Search("тайна", true).Count 
 migrated.Hidden.Clear();
 Check(guide.Open("tactics"), "Restore section");
 PreparationTests.Run(Check);
+ArchivePreviewTests.Run(Check);
 File.WriteAllText(path, "{");
 try
 {

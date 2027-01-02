@@ -36,7 +36,7 @@ public sealed partial class Preparation
         _ = AddressFlag();
     }
 
-    private static string SafePath(string path)
+    internal static string SafePath(string path)
     {
         if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\") || path.Substring(2).Contains(':') ||
             path.Split('\\', '/').Any(part => part is "." or ".."))
