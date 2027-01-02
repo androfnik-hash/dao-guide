@@ -66,7 +66,7 @@ static class PreparationTests
         check(catalog.Single(c => c.Component.Id == "laa").Status == ComponentStatus.Detected
             && catalog.Single(c => c.Component.Id == "fix-ru").Status == ComponentStatus.Detected
             && catalog.Single(c => c.Component.Id == "tale").Status == ComponentStatus.Absent
-            && catalog.Single(c => c.Component.Id == "fix-multi").Status == ComponentStatus.Unknown, "Conservative installation indicators");
+            && catalog.Single(c => c.Component.Id == "fix-multi").Status == ComponentStatus.Absent, "Conservative installation indicators");
         check(ComponentCatalog.Unchecked().All(c => c.Status == ComponentStatus.Unknown), "Catalog works before path selection");
         check(catalog.Where(c => c.Component.Id is "fix-ru" or "fix-multi").All(c => c.Component.Note.Contains("Не совмещать")), "Alternative fixes warning");
         check(catalog.Single(c => c.Component.Id == "localisation-dlc").Status == ComponentStatus.Unknown, "Unverified DLC localisation stays unknown");

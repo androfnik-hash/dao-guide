@@ -11,18 +11,19 @@ internal enum PackageResult { Blocked, NoChanges, Prepared, Committed, RolledBac
 internal enum PackageCheckpoint { BeforeInstallIntent, BeforeInstallMove, AfterInstallMove, BeforeRollbackMove, AfterRollbackMove }
 internal sealed record PackageOutcome(PackageResult State, string? Id, string Message);
 
-// No production profiles or user-supplied manifest/hash are accepted. Test-only injection is excluded
-// from the application build. This deliberately does not enable Apply in the WPF interface.
+// Only the reviewed MultiDAO RAR/ERF profile is available in production; no user-supplied manifests. Test-only injection is excluded
+// from the application build. ZIP remains preview-only.
 internal sealed class PackageTransaction
 {
-    internal const bool ProductionAvailable = false;
+    internal const bool ProductionAvailable = true;
     private static readonly object Gate = new();
     private const int MaxJournal = 2 * 1024 * 1024;
     private readonly Preparation prep;
     private readonly VerifiedArchiveProfile? profile = null;
+    private readonly ReviewedRarProfile? rarProfile = null;
     private readonly Action<PackageCheckpoint>? fault = null;
 
-    internal PackageTransaction(Preparation prep) => this.prep = prep;
+    internal PackageTransaction(Preparation prep) { this.prep = prep; rarProfile = MultiProfile.Official; }
 #if DAO_GUIDE_TESTS
     private PackageTransaction(Preparation prep, VerifiedArchiveProfile profile, Action<PackageCheckpoint>? fault)
     {
@@ -32,25 +33,29 @@ internal sealed class PackageTransaction
     }
     internal static PackageTransaction ForTests(Preparation prep, VerifiedArchiveProfile profile, Action<PackageCheckpoint>? fault = null) =>
         new(prep, profile, fault);
+    private PackageTransaction(Preparation prep, ReviewedRarProfile profile, Action<PackageCheckpoint>? fault)
+    { this.prep = prep; rarProfile = profile with { Files = Array.AsReadOnly(profile.Files.ToArray()) }; this.fault = fault; }
+    internal static PackageTransaction ForFolderTests(Preparation prep, ReviewedRarProfile profile, Action<PackageCheckpoint>? fault = null) => new(prep, profile, fault);
 #endif
 
     private enum Operation { Install, Rollback }
     private enum TreeState { Absent, Exact, Blocked }
     private sealed record PlannedFile(string Entry, string Relative, long Bytes, uint Crc, string Sha256);
-    private sealed record Plan(string Game, string Component, string ArchiveSha256, PlannedFile[] Files);
+    private sealed record Plan(string Game, string Documents, string Component, string ArchiveSha256, PlannedFile[] Files);
     private sealed record DirectoryIdentity(uint Volume, uint IndexHigh, uint IndexLow);
-    private sealed record Record(string Id, Plan Plan, bool BeforeAbsent, PackageResult State, Operation Operation, DirectoryIdentity Identity);
+    private sealed record TreeItem(string Relative, bool Directory, PackageFileSafety.Identity Identity);
+    private sealed record Record(string Id, Plan Plan, bool BeforeAbsent, PackageResult State, Operation Operation, DirectoryIdentity Identity, TreeItem[]? Evidence = null);
     private sealed record Envelope(string Payload, string Mac);
-    private sealed record PreparedArchive(FileStream Stream, Plan Plan, string Target) : IDisposable
+    private sealed record PreparedArchive(FileStream Stream, Plan Plan, string Target, VerifiedFolderSource? Folder = null) : IDisposable
     {
-        public void Dispose() => Stream.Dispose();
+        public void Dispose() { if (Folder != null) Folder.Dispose(); else Stream.Dispose(); }
     }
 
     private string History => Path.Combine(prep.PackageStore, "package-transactions");
     private static PackageOutcome Block(string message, string? id = null) => new(PackageResult.Blocked, id, message);
     private static PackageOutcome Report(PackageResult state, string id, string message) => new(state, id, message);
 
-    internal PackageOutcome Install(string archive, string component)
+    internal PackageOutcome Install(string archive, string component, string? folder = null)
     {
         lock (Gate)
         {
@@ -61,13 +66,13 @@ internal sealed class PackageTransaction
             bool durable = false;
             try
             {
-                using var prepared = Prepare(archive, component);
+                using var prepared = Prepare(archive, component, folder);
                 CheckReady(prepared.Target, component);
                 // NoChanges and conflicts do not create journals or staging.
                 var initial = InspectTree(prepared.Target, prepared.Plan);
                 if (initial == TreeState.Exact) return new(PackageResult.NoChanges, null, "Полное совпадение; изменений нет.");
                 if (initial != TreeState.Absent) return Block("Целевая папка уже существует или небезопасна.");
-                CheckStorage(Path.GetDirectoryName(prepared.Target)!);
+                CheckStorage(Path.GetDirectoryName(prepared.Target)!, create: true);
                 EnsureHistory(create: true);
                 guard = AcquireLock();
                 CheckReady(prepared.Target, component);
@@ -85,17 +90,24 @@ internal sealed class PackageTransaction
                 SaveRecord(record, key);
                 durable = true;
                 Stage(prepared, stage);
-                if (InspectTree(stage, prepared.Plan) != TreeState.Exact || !SameIdentity(stage, record.Identity))
+                if (InspectTree(stage, prepared.Plan, out var evidence) != TreeState.Exact || !SameIdentity(stage, record.Identity))
                     throw new IOException("Содержимое staging не совпало с планом.");
+                var sealedRecord = record with { Evidence = evidence };
+                SaveRecord(sealedRecord, key, record);
+                record = sealedRecord;
                 fault?.Invoke(PackageCheckpoint.BeforeInstallMove);
+                using var pins = new PackageFileSafety.ParentPins(Path.GetDirectoryName(stage)!, Path.GetDirectoryName(prepared.Target)!);
                 CheckReady(prepared.Target, component);
-                if (InspectTree(prepared.Target, prepared.Plan) != TreeState.Absent || InspectTree(stage, prepared.Plan) != TreeState.Exact || !SameIdentity(stage, record.Identity))
+                if (InspectTree(prepared.Target, prepared.Plan) != TreeState.Absent || !ExactEvidence(stage, prepared.Plan, record) || !SameIdentity(stage, record.Identity))
                     throw new IOException("Цель или staging изменились.");
                 CheckSingleLink(prepared.Stream);
+                prepared.Folder?.Verify();
                 VerifyIntent(record, key);
-                Directory.Move(Preparation.SafePath(stage), Preparation.SafePath(prepared.Target));
+                pins.Verify();
+                PackageFileSafety.MoveDirectory(stage, prepared.Target, record.Evidence!.Single(e => e.Relative == "").Identity);
                 fault?.Invoke(PackageCheckpoint.AfterInstallMove);
-                if (InspectTree(prepared.Target, prepared.Plan) != TreeState.Exact || !SameIdentity(prepared.Target, record.Identity) || Exists(stage))
+                pins.Verify();
+                if (!ExactEvidence(prepared.Target, prepared.Plan, record) || !SameIdentity(prepared.Target, record.Identity) || Exists(stage))
                     throw new IOException("Проверка после перемещения не пройдена.");
                 SaveRecord(record with { State = PackageResult.Committed }, key, record);
                 return Report(PackageResult.Committed, id, "Новый компонент перемещён целиком.");
@@ -113,7 +125,7 @@ internal sealed class PackageTransaction
         }
     }
 
-    internal PackageOutcome Rollback(string archive, string component, string id)
+    internal PackageOutcome Rollback(string archive, string component, string id, string? folder = null)
     {
         lock (Gate)
         {
@@ -122,7 +134,7 @@ internal sealed class PackageTransaction
             FileStream? guard = null;
             try
             {
-                using var prepared = Prepare(archive, component);
+                using var prepared = Prepare(archive, component, folder);
                 CheckReady(prepared.Target, component);
                 CheckStorage(Path.GetDirectoryName(prepared.Target)!);
                 EnsureHistory(create: false);
@@ -133,20 +145,24 @@ internal sealed class PackageTransaction
                     return Block("Откат допускается только после подтверждённой установки.", id);
                 string tx = TransactionPath(id);
                 string quarantine = Path.Combine(tx, "quarantine");
-                if (InspectTree(prepared.Target, prepared.Plan) != TreeState.Exact || !SameIdentity(prepared.Target, record.Identity) || Exists(quarantine) || Exists(Path.Combine(tx, "stage")))
+                if (!ExactEvidence(prepared.Target, prepared.Plan, record) || !SameIdentity(prepared.Target, record.Identity) || Exists(quarantine) || Exists(Path.Combine(tx, "stage")))
                     return Block("Цель изменилась или карантин уже существует; откат запрещён.", id);
                 var rollback = record with { State = PackageResult.Prepared, Operation = Operation.Rollback };
                 SaveRecord(rollback, key, record);
                 intent = rollback;
                 fault?.Invoke(PackageCheckpoint.BeforeRollbackMove);
+                using var pins = new PackageFileSafety.ParentPins(Path.GetDirectoryName(prepared.Target)!, Path.GetDirectoryName(quarantine)!);
                 CheckReady(prepared.Target, component);
-                if (InspectTree(prepared.Target, prepared.Plan) != TreeState.Exact || !SameIdentity(prepared.Target, record.Identity) || Exists(quarantine))
+                if (!ExactEvidence(prepared.Target, prepared.Plan, record) || !SameIdentity(prepared.Target, record.Identity) || Exists(quarantine))
                     throw new IOException("Цель или карантин изменились.");
                 CheckSingleLink(prepared.Stream);
+                prepared.Folder?.Verify();
                 VerifyIntent(rollback, key);
-                Directory.Move(Preparation.SafePath(prepared.Target), Preparation.SafePath(quarantine));
+                pins.Verify();
+                PackageFileSafety.MoveDirectory(prepared.Target, quarantine, record.Evidence!.Single(e => e.Relative == "").Identity);
                 fault?.Invoke(PackageCheckpoint.AfterRollbackMove);
-                if (InspectTree(quarantine, prepared.Plan) != TreeState.Exact || !SameIdentity(quarantine, record.Identity) || Exists(prepared.Target))
+                pins.Verify();
+                if (!ExactEvidence(quarantine, prepared.Plan, record) || !SameIdentity(quarantine, record.Identity) || Exists(prepared.Target))
                     throw new IOException("Проверка карантина не пройдена.");
                 SaveRecord(rollback with { State = PackageResult.RolledBack }, key, rollback);
                 return Report(PackageResult.RolledBack, id, "Компонент перемещён целиком в карантин.");
@@ -165,13 +181,13 @@ internal sealed class PackageTransaction
     }
 
     // Recovery reconciles durable records and exact on-disk evidence only. Never moves or deletes files.
-    internal PackageOutcome Recover(string archive, string component, string id)
+    internal PackageOutcome Recover(string archive, string component, string id, string? folder = null)
     {
         lock (Gate)
         {
             try
             {
-                using var prepared = Prepare(archive, component);
+                using var prepared = Prepare(archive, component, folder);
                 CheckReady(prepared.Target, component);
                 CheckStorage(Path.GetDirectoryName(prepared.Target)!);
                 EnsureHistory(create: false);
@@ -182,7 +198,7 @@ internal sealed class PackageTransaction
                 var target = InspectTree(prepared.Target, prepared.Plan);
                 var stage = InspectTree(Path.Combine(tx, "stage"), prepared.Plan);
                 var quarantine = InspectTree(Path.Combine(tx, "quarantine"), prepared.Plan);
-                if (record.Operation == Operation.Install && target == TreeState.Exact && SameIdentity(prepared.Target, record.Identity) &&
+                if (record.Operation == Operation.Install && target == TreeState.Exact && ExactEvidence(prepared.Target, prepared.Plan, record) && SameIdentity(prepared.Target, record.Identity) &&
                     stage == TreeState.Absent && quarantine == TreeState.Absent &&
                     record.State is PackageResult.Prepared or PackageResult.NeedsRecovery or PackageResult.Committed)
                 {
@@ -190,7 +206,7 @@ internal sealed class PackageTransaction
                     return Report(PackageResult.Committed, id, "Журнал согласован с полной установленной копией.");
                 }
                 if (record.Operation == Operation.Rollback && target == TreeState.Absent &&
-                    quarantine == TreeState.Exact && SameIdentity(Path.Combine(tx, "quarantine"), record.Identity) && stage == TreeState.Absent &&
+                    quarantine == TreeState.Exact && ExactEvidence(Path.Combine(tx, "quarantine"), prepared.Plan, record) && SameIdentity(Path.Combine(tx, "quarantine"), record.Identity) && stage == TreeState.Absent &&
                     record.State is PackageResult.Prepared or PackageResult.NeedsRecovery or PackageResult.RolledBack)
                 {
                     if (record.State != PackageResult.RolledBack) SaveRecord(record with { State = PackageResult.RolledBack }, key, record);
@@ -203,8 +219,42 @@ internal sealed class PackageTransaction
         }
     }
 
-    private PreparedArchive Prepare(string archive, string component)
+    internal FolderPlanPreview PreviewFolder(string archive, string folder)
     {
+        try
+        {
+            using var prepared = Prepare(archive, "fix-multi", folder);
+            CheckReady(prepared.Target, "fix-multi");
+            var state = InspectTree(prepared.Target, prepared.Plan);
+            if (state == TreeState.Absent) CheckStorage(Path.GetDirectoryName(prepared.Target)!);
+            return new(state switch { TreeState.Absent => PackageResult.Prepared, TreeState.Exact => PackageResult.NoChanges, _ => PackageResult.Blocked },
+                state switch { TreeState.Absent => "Оригинал и четыре ERF проверены. План: новая папка, три ERF; module_3 не устанавливается.",
+                    TreeState.Exact => "Точная папка уже существует; изменений нет.", _ => "В папке обнаружено несовпадение или небезопасные данные; установка запрещена." },
+                prepared.Target, prepared.Plan.ArchiveSha256, prepared.Folder!.Inventory);
+        }
+        catch (Exception ex) when (Expected(ex)) { return new(PackageResult.Blocked, ex.Message, null, "", []); }
+    }
+
+    private PreparedArchive PrepareMulti(string archive, string? folder)
+    {
+        if (rarProfile == null || string.IsNullOrWhiteSpace(folder))
+            throw new InvalidDataException("Выберите официальный RAR и распакованную папку.");
+        var source = VerifiedFolderSource.Open(archive, folder, rarProfile, prep);
+        try
+        {
+            string target = Preparation.SafePath(Path.Combine(prep.Documents, "packages", "core", "override", MultiProfile.Name));
+            var files = source.Inventory.Where(f => f.Install).Select(f => new PlannedFile(f.Name, f.Name, f.Bytes, 0, f.Sha256))
+                .OrderBy(f => f.Relative, StringComparer.Ordinal).ToArray();
+            return new(source.Archive, new(prep.Game, prep.Documents, "fix-multi", rarProfile.ArchiveSha256, files), target, source);
+        }
+        catch { source.Dispose(); throw; }
+    }
+
+
+    private PreparedArchive Prepare(string archive, string component, string? folder = null)
+    {
+        if (prep.IsGameRunning) throw new IOException("Закройте игру и её настройки.");
+        if (component == "fix-multi") return PrepareMulti(archive, folder);
         if (profile == null || component != profile.ComponentId || component is not ("fix-ru" or "ftg"))
             throw new InvalidDataException("Нет проверенного профиля; установка недоступна.");
         if (prep.IsGameRunning) throw new IOException("Закройте игру и её настройки.");
@@ -225,7 +275,7 @@ internal sealed class PackageTransaction
                 return new PlannedFile(e.Name, Path.GetRelativePath(scope, target), e.Bytes,
                     zip.GetEntry(e.Name)?.Crc32 ?? throw new InvalidDataException("Нет записи ZIP."), e.Sha256);
             }).OrderBy(e => e.Relative, StringComparer.Ordinal).ToArray();
-            return new(file, new(prep.Game, component, report.ArchiveSha256, files), scope);
+            return new(file, new(prep.Game, prep.Documents, component, report.ArchiveSha256, files), scope);
         }
         catch { file.Dispose(); throw; }
     }
@@ -238,55 +288,69 @@ internal sealed class PackageTransaction
         if (prep.IsGameRunning) throw new IOException("Закройте игру и её настройки.");
         string parent = Path.GetDirectoryName(Preparation.SafePath(target))!;
         RequireDirectory(parent);
-        string name = component == "fix-ru" ? "PatchFixRuDAO" : "FTG_UIMOD";
+        string name = component == "fix-ru" ? "PatchFixRuDAO" : component == "fix-multi" ? MultiProfile.Name : "FTG_UIMOD";
         foreach (var root in new[] { prep.Game, prep.Documents })
         foreach (var folder in new[] { "AddIns", Path.Combine("packages", "core", "override") })
         {
             string candidate = Path.Combine(root, folder, name);
             if (!candidate.Equals(target, StringComparison.OrdinalIgnoreCase) && Exists(candidate))
                 throw new IOException("Найдена другая копия компонента.");
-            if (component == "fix-ru" && Exists(Path.Combine(root, folder, "PatchFixMultiDAO")))
-                throw new IOException("Обнаружен альтернативный Patch FixMultiDAO.");
+            if ((component == "fix-ru" && Exists(Path.Combine(root, folder, MultiProfile.Name)))
+                || (component == "fix-multi" && Exists(Path.Combine(root, folder, "PatchFixRuDAO"))))
+                throw new IOException("Обнаружен альтернативный Patch FixRuDAO / Patch FixMultiDAO.");
         }
     }
 
-    private void CheckStorage(string gameParent)
+    private void CheckStorage(string gameParent, bool create = false)
     {
-        RequireDirectory(prep.PackageStore);
+        bool missing = !Exists(prep.PackageStore);
+        string existing = missing ? Path.GetDirectoryName(prep.PackageStore)! : prep.PackageStore;
+        RequireDirectory(existing);
         if (!string.Equals(Path.GetPathRoot(gameParent), Path.GetPathRoot(prep.PackageStore), StringComparison.OrdinalIgnoreCase)
-            || ReadIdentity(gameParent).Volume != ReadIdentity(prep.PackageStore).Volume
+            || ReadIdentity(gameParent).Volume != ReadIdentity(existing).Volume
             || Under(prep.PackageStore, prep.Game) || Under(prep.PackageStore, prep.Documents)
             || Under(prep.Game, prep.PackageStore) || Under(prep.Documents, prep.PackageStore)
             || prep.PackageStore.Equals(prep.Game, StringComparison.OrdinalIgnoreCase)
             || prep.PackageStore.Equals(prep.Documents, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Хранилище staging должно быть вне игры/документов на том же локальном томе.");
+        if (create && missing) CreateDirectoryNew(prep.PackageStore);
     }
 
 
     private static void Stage(PreparedArchive archive, string stage)
     {
         archive.Stream.Position = 0;
-        using var zip = new ZipArchive(archive.Stream, ZipArchiveMode.Read, leaveOpen: true);
+        using var zip = archive.Folder == null ? new ZipArchive(archive.Stream, ZipArchiveMode.Read, leaveOpen: true) : null;
         foreach (var item in archive.Plan.Files)
         {
             string path = Preparation.SafePath(Path.Combine(stage, item.Relative));
             if (!Under(path, stage)) throw new InvalidDataException("Путь staging вне транзакции.");
             Directory.CreateDirectory(Preparation.SafePath(Path.GetDirectoryName(path)!));
-            var entry = zip.GetEntry(item.Entry) ?? throw new InvalidDataException("Запись архива не найдена.");
-            if (entry.Crc32 != item.Crc) throw new InvalidDataException("CRC записи изменилась.");
             using var output = new FileStream(Preparation.SafePath(path), FileMode.CreateNew, FileAccess.Write, FileShare.None);
             CheckSingleLink(output);
-            ArchiveInspector.CopyVerifiedEntry(entry, output, item.Bytes, item.Sha256);
+            if (archive.Folder != null) archive.Folder.Copy(item.Entry, output);
+            else
+            {
+                var entry = zip!.GetEntry(item.Entry) ?? throw new InvalidDataException("Запись архива не найдена.");
+                if (entry.Crc32 != item.Crc) throw new InvalidDataException("CRC записи изменилась.");
+                ArchiveInspector.CopyVerifiedEntry(entry, output, item.Bytes, item.Sha256);
+            }
             output.Flush(true);
         }
     }
 
-    private static TreeState InspectTree(string root, Plan plan)
+    private static TreeState InspectTree(string root, Plan plan) => InspectTree(root, plan, out _);
+    private static bool ExactEvidence(string root, Plan plan, Record record) => record.Evidence != null &&
+        InspectTree(root, plan, out var evidence) == TreeState.Exact && evidence.SequenceEqual(record.Evidence);
+
+    private static TreeState InspectTree(string root, Plan plan, out TreeItem[] evidence)
     {
+        evidence = [];
         try
         {
             if (!Exists(root)) return TreeState.Absent;
             RequireDirectory(root);
+            var stamps = new List<TreeItem> { new("", true, PackageFileSafety.Evidence(root, true)) };
             var files = plan.Files.ToDictionary(f => f.Relative, StringComparer.Ordinal);
             var dirs = new HashSet<string>(StringComparer.Ordinal);
             foreach (var p in files.Keys)
@@ -304,19 +368,22 @@ internal sealed class PackageTransaction
                     if (File.GetAttributes(safe).HasFlag(FileAttributes.Directory))
                     {
                         if (!dirs.Remove(rel)) return TreeState.Blocked;
+                        stamps.Add(new(rel, true, PackageFileSafety.Evidence(safe, true)));
                         pending.Push(safe);
                     }
                     else
                     {
                         if (!files.Remove(rel, out var item)) return TreeState.Blocked;
                         using var stream = new FileStream(safe, FileMode.Open, FileAccess.Read, FileShare.Read);
-                        CheckSingleLink(stream);
+                        stamps.Add(new(rel, false, PackageFileSafety.Evidence(stream.SafeFileHandle, false)));
                         if (stream.Length != item.Bytes || Convert.ToHexString(SHA256.HashData(stream)) != item.Sha256)
                             return TreeState.Blocked;
                     }
                 }
             }
-            return files.Count == 0 && dirs.Count == 0 ? TreeState.Exact : TreeState.Blocked;
+            if (files.Count != 0 || dirs.Count != 0) return TreeState.Blocked;
+            evidence = stamps.OrderBy(s => s.Relative, StringComparer.Ordinal).ToArray();
+            return TreeState.Exact;
         }
         catch (Exception ex) when (Expected(ex)) { return TreeState.Blocked; }
     }
@@ -377,7 +444,7 @@ internal sealed class PackageTransaction
     private void VerifyIntent(Record previous, byte[] key)
     {
         var actual = LoadRecord(previous.Id, key, previous.Plan);
-        if (actual.State != previous.State || actual.Operation != previous.Operation || actual.Identity != previous.Identity)
+        if (actual.State != previous.State || actual.Operation != previous.Operation || actual.Identity != previous.Identity || !(actual.Evidence ?? []).SequenceEqual(previous.Evidence ?? []))
             throw new InvalidDataException("Состояние журнала изменилось.");
     }
 
@@ -412,7 +479,7 @@ internal sealed class PackageTransaction
         if (!CryptographicOperations.FixedTimeEquals(mac, HMACSHA256.HashData(key, data)))
             throw new InvalidDataException("Целостность журнала нарушена.");
         var r = JsonSerializer.Deserialize<Record>(data) ?? throw new InvalidDataException("Журнал повреждён.");
-        if (r.Id != id || !r.BeforeAbsent || r.Plan == null || r.Identity == null || r.Plan.Game != expected.Game
+        if (r.Id != id || !r.BeforeAbsent || r.Plan == null || r.Identity == null || r.Plan.Game != expected.Game || r.Plan.Documents != expected.Documents
             || r.Plan.Component != expected.Component || r.Plan.ArchiveSha256 != expected.ArchiveSha256
             || r.Plan.Files == null || !r.Plan.Files.SequenceEqual(expected.Files)
             || r.State is not (PackageResult.Prepared or PackageResult.Committed or PackageResult.RolledBack or PackageResult.NeedsRecovery)

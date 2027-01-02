@@ -31,7 +31,7 @@ public static class ComponentCatalog
         new("fix-ru", "Patch FixRuDAO", "Tomcraft991", "1.0.4b (источник)",
             "https://www.nexusmods.com/dragonage/mods/5061", UnknownRights, Alternative),
         new("fix-multi", "Patch FixMultiDAO", "Tomcraft991", "1.06b (источник)",
-            "https://www.nexusmods.com/dragonage/mods/4959", UnknownRights, Alternative + " Точное соответствие пакета руководству не установлено."),
+            "https://www.nexusmods.com/dragonage/mods/4959", UnknownRights, Alternative + " Проверен конкретный официальный RAR 1.06b; установка через отдельный мастер RAR/ERF."),
         new("ftg", "FtG UI (опционально)", "FollowTheGourd", "2.1 (источник)",
             "https://www.nexusmods.com/dragonage/mods/73", "Условия распространения конкретного архива требуют проверки. Файлы не включены.",
             "Ищем известное имя папки FTG_UIMOD; совместимость и версия установки не подтверждаются.")
