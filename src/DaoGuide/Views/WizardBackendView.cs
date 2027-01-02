@@ -133,8 +133,8 @@ public partial class MainWindow
 
     private void BaseRuPanel(Preparation prep)
     {
-        Page.Children.Add(Text("Проверенная локальная установка русского языка", "Subheading"));
-        Page.Children.Add(Text("Используется только совпадающий с изученным набором оригинальный локальный архив и его распакованная папка. Файлы издателя не встроены. Точный архив и все 3295 исходных файла проверяются по SHA-256, включая 5 документов (они не устанавливаются). Выберите папку распаковки с addins, modules, packages, docs. Именованные потоки в распакованных файлах блокируются; стандартный Mark-of-the-Web исходного архива не удаляется. Существующие отличающиеся файлы не перезаписываются. Выберите нужные категории; не отмечайте лишнее."));
+        Page.Children.Add(Text("Русский язык · изученный локальный образец", "Subheading"));
+        Page.Children.Add(Text("Используется только совпадающий с изученным набором оригинальный локальный архив и его распакованная папка. Файлы издателя не встроены. Хеши идентифицируют изученный пользователем образец; подлинность издателя, происхождение и права на распространение не подтверждены. Используйте только свой законно полученный локальный источник. Точный архив и все 3295 исходных файлов проверяются по SHA-256, включая 5 документов (они не устанавливаются). Выберите папку распаковки с addins, modules, packages, docs. Именованные потоки в распакованных файлах блокируются; стандартный Mark-of-the-Web исходного архива не удаляется. Существующие отличающиеся файлы не перезаписываются. Выберите нужные категории; не отмечайте лишнее."));
         var archive = WizardSourceField(Page, "Исходный RAR русского языка", false);
         var folder = WizardSourceField(Page, "Распакованная папка русского языка", true);
         var text = new CheckBox { Content = "Текст", IsChecked = true };
@@ -159,14 +159,21 @@ public partial class MainWindow
                 planPanel.Children.Add(Text($"Новых файлов: {preview.NewFiles}; совпадающих: {preview.IdenticalFiles}; новых байтов: {preview.NewBytes}."));
                 planPanel.Children.Add(Text("Отдельных операций: " + preview.Operations + ". План привязан к текущим путям и состоянию назначения."));
                 if (preview.State != PackageResult.Prepared) return;
-                planPanel.Children.Add(Button("Применить только этот проверенный план", () =>
+                var lawful = new CheckBox { Content = Text("Подтверждаю, что имею законное право использовать выбранный локальный пакет."), IsChecked = false };
+                planPanel.Children.Add(lawful);
+                var apply = Button("Применить только этот проверенный план", () =>
                 {
+                    if (lawful.IsChecked != true) return;
                     if (!Confirm("Установить только выбранные локальные файлы?", prep.Game,
                         $"Новых файлов: {preview.NewFiles}; совпадающих: {preview.IdenticalFiles}; новых байтов: {preview.NewBytes}. Отличающиеся файлы не заменяются. Игра должна быть закрыта.")) return;
                     planPanel.Children.Clear();
                     WizardOperation("Подготовка и установка русского пакета",
                         token => engine.Apply(a, f, selection, token, preview), ShowOutcome, status, true);
-                }));
+                });
+                apply.IsEnabled = false;
+                lawful.Checked += (_, _) => apply.IsEnabled = true;
+                lawful.Unchecked += (_, _) => apply.IsEnabled = false;
+                planPanel.Children.Add(apply);
             }, status, true);
         }));
         Page.Children.Add(status); Page.Children.Add(planPanel);
@@ -205,7 +212,7 @@ public partial class MainWindow
         PackageResult.NoChanges => "без изменений",
         PackageResult.Prepared => "подготовлено",
         PackageResult.Committed => "зафиксировано",
-        PackageResult.RolledBack => "откачено",
+        PackageResult.RolledBack => "откат выполнен",
         _ => "требуется проверка восстановления"
     };
 
