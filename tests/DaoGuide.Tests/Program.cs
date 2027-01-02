@@ -60,6 +60,10 @@ MultiProfileTests.Run(Check);
 RuntimeTermsTests.Run(Check);
 RouteTests.Run(Check);
 RouteTests.Integrated(Check);
+SetupWizardTests.Run(Check);
+DazipCacheTests.Run(Check);
+BaseRuTests.Run(Check);
+LaaPatchTests.Run(Check);
 File.WriteAllText(path, "{");
 try
 {

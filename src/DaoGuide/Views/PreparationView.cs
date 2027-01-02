@@ -15,7 +15,7 @@ public partial class MainWindow
     private string documentsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
         "BioWare", "Dragon Age");
 
-    private void ShowPreparation()
+    private void ShowAdvancedPreparation()
     {
         Page.Children.Add(Text("1. Выберите папки", "Subheading"));
         var result = new StackPanel();

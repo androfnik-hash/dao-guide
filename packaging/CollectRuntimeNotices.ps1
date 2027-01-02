@@ -5,7 +5,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $assets = Get-Content -LiteralPath (Join-Path $root 'src/DaoGuide/obj/project.assets.json') -Raw | ConvertFrom-Json
-$output = Join-Path $root 'artifacts/0.3.0/portable'
+$output = Join-Path $root 'artifacts/0.3.1/portable'
 if (-not (Test-Path -LiteralPath (Join-Path $output 'DaoGuide.exe') -PathType Leaf)) {
     throw 'Publish the self-contained win-x64 executable first.'
 }
