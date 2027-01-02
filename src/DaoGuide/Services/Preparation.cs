@@ -15,6 +15,8 @@ public sealed partial class Preparation
     public string Game { get; }
     public string Documents { get; }
     public string Ini { get; }
+    internal string PackageStore => store;
+    internal bool IsGameRunning => running();
     private readonly string store;
     private readonly Func<bool> running;
     private readonly string exe;
