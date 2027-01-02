@@ -268,10 +268,10 @@ public partial class MainWindow : Window
 
     private void ShowArticle(Article article)
     {
-        Page.Children.Add(Text(article.Title, "Heading"));
+        if (article.Id != "setup") Page.Children.Add(Text(article.Title, "Heading"));
         Page.Children.Add(Mark("В избранное", progress.Favorites, article.Id));
         RouteArticleNavigation(article);
-        if (article.Id == "setup") ShowPreparation();
+        if (article.Id == "setup") { ShowPreparation(); return; }
         foreach (var block in article.Blocks)
         {
             Page.Children.Add(Text(block.Title, "Subheading"));

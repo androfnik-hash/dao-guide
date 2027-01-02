@@ -60,6 +60,7 @@ MultiProfileTests.Run(Check);
 RuntimeTermsTests.Run(Check);
 RouteTests.Run(Check);
 RouteTests.Integrated(Check);
+SetupWizardTests.Run(Check);
 File.WriteAllText(path, "{");
 try
 {
