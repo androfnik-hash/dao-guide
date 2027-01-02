@@ -8,6 +8,28 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // Installer-only commands have fixed destinations and no game access or normal app launch.
+        if (e.Args.Length > 0)
+        {
+            if (e.Args is ["--prepare-packages", var source, var ids])
+            {
+                Shutdown(PreparedPackagesBootstrap.Import(source, AppContext.BaseDirectory, ids) ? 0 : 1);
+                return;
+            }
+            if (e.Args is ["--create-app-shortcut"])
+            {
+                var shortcut = DesktopShortcut.CreateApp(AppContext.BaseDirectory);
+                if (!shortcut.Success) MessageBox.Show(shortcut.Message, "DAO Guide", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Shutdown(shortcut.Success ? 0 : 1);
+                return;
+            }
+            if (e.Args is ["--remove-app-shortcut"])
+            {
+                DesktopShortcut.RemoveApp(AppContext.BaseDirectory);
+                Shutdown();
+                return;
+            }
+        }
         string localAppData = Environment.GetEnvironmentVariable("LOCALAPPDATA")
             ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         if (!RuntimeTermsAcceptance.IsAccepted(localAppData))

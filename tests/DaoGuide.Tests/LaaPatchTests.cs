@@ -46,6 +46,8 @@ static class LaaPatchTests
 
     public static void Run(Action<bool,string> check)
     {
+        if (!OperatingSystem.IsWindows()) return;
+        PreparedPackagesBootstrapTests.Run(check);
         var root = Path.Combine(Path.GetTempPath(), "DaoLaa-" + Guid.NewGuid().ToString("N"));
         var game = Path.Combine(root, "game");
         var docs = Path.Combine(root, "BioWare", "Dragon Age");
@@ -61,6 +63,10 @@ static class LaaPatchTests
         check(service.List().Count == 0 && !Directory.Exists(store)
             && service.Inspect(Guid.NewGuid().ToString("N")).State == PackageResult.NeedsRecovery
             && !Directory.Exists(store), "LAA empty recovery inspection never creates journal files");
+        var desktop = Path.Combine(root, "Desktop");
+        Directory.CreateDirectory(desktop);
+        var shortcutPath = Path.Combine(desktop, "Dragon Age Origins (4GB).lnk");
+        check(!GameDesktopShortcut.Create(prep, desktop).Success && !File.Exists(shortcutPath), "4GB shortcut refused before verified patch");
         var plan = service.Preview();
         check(!plan.AlreadyEnabled && plan.OriginalSha256 == Hash(original) && plan.Path == exe
             && File.ReadAllBytes(exe).SequenceEqual(original) && !Directory.Exists(store), "LAA read-only preview and original hash");
@@ -79,6 +85,23 @@ static class LaaPatchTests
             && original.Zip(patched).Count(p => p.First != p.Second) == 1
             && Hash(patched) == plan.PatchedSha256, "LAA changes exactly one bit and one byte");
         check(service.Preview().AlreadyEnabled && service.Apply(service.Preview()).State == PackageResult.NoChanges, "LAA already enabled is no-op");
+        check(GameDesktopShortcut.Create(prep, desktop).Success && GameDesktopShortcut.Create(prep, desktop).Success,
+            "4GB shortcut creation is idempotent after patch");
+        check(DesktopShortcut.Matches(shortcutPath, exe, "DAO Guide: 4GB game shortcut"), "4GB shortcut points to exact executable");
+        File.Delete(shortcutPath);
+        File.WriteAllText(shortcutPath, "unrelated");
+        check(!GameDesktopShortcut.Create(prep, desktop).Success && File.ReadAllText(shortcutPath) == "unrelated", "Unrelated desktop shortcut preserved");
+        File.Delete(shortcutPath);
+        var appFolder = Path.Combine(root, "app"); Directory.CreateDirectory(appFolder);
+        var appExe = Path.Combine(appFolder, "DaoGuide.exe"); File.WriteAllBytes(appExe, original);
+        var appLink = Path.Combine(desktop, "DAO Guide.lnk");
+        File.WriteAllText(appLink, "unrelated"); DesktopShortcut.RemoveApp(appFolder, desktop);
+        check(File.ReadAllText(appLink) == "unrelated", "Setup uninstall preserves unrelated desktop link");
+        File.Delete(appLink);
+        check(DesktopShortcut.Create(desktop, "DAO Guide.lnk", appExe, "DAO Guide: application shortcut").Success,
+            "Setup creates own exact desktop link");
+        DesktopShortcut.RemoveApp(appFolder, desktop);
+        check(!File.Exists(appLink), "Setup uninstall removes own desktop link");
         File.WriteAllBytes(exe, patched.Concat(new byte[]{1}).ToArray());
         check(service.Rollback(outcome.Id!).State == PackageResult.Blocked, "LAA changed target blocks rollback");
         File.WriteAllBytes(exe, patched);
