@@ -13,6 +13,9 @@ namespace DaoGuide;
 // Reference utility: https://ntcore.com/software/4gb-patch/ (not downloaded or bundled).
 internal sealed record LaaPlan(string Path, long Bytes, string OriginalSha256, string PatchedSha256, bool AlreadyEnabled, PackageFileSafety.Identity? FileIdentity = null);
 
+internal enum LaaCheckpoint { BeforeApplyReplace, AfterApplyReplace, BeforeRollbackReplace, AfterRollbackReplace }
+internal sealed record LaaRecovery(string Id, PackageResult State, string Message, string BackupPath, bool CanRollback);
+
 internal sealed class LaaPatch(Preparation prep)
 {
     internal const string Source = "https://ntcore.com/software/4gb-patch/";
@@ -20,8 +23,16 @@ internal sealed class LaaPatch(Preparation prep)
     private const int MaxExe = 128 * 1024 * 1024;
     private const int MaxRecord = 65536;
     private static readonly object Gate = new();
+    private Action<LaaCheckpoint>? fault = null;
+#if DAO_GUIDE_TESTS
+    internal static LaaPatch ForTests(Preparation prep, Action<LaaCheckpoint> fault) => new(prep) { fault = fault };
+#endif
     private sealed record Journal(string Id, LaaPlan Plan, PackageFileSafety.Identity Original,
-        PackageFileSafety.Identity Stage, PackageFileSafety.Identity? Patched, string State);
+        PackageFileSafety.Identity Stage, PackageFileSafety.Identity? Patched, string State,
+        PackageFileSafety.Identity? Backup = null, PackageFileSafety.Identity? StageDirectory = null,
+        PackageFileSafety.Identity? TargetParent = null, PackageFileSafety.Identity? Restore = null,
+        PackageFileSafety.Identity? Restored = null);
+    private sealed record Resolved(LaaRecovery Report, PackageFileSafety.Identity? Patched = null, bool RollbackPending = false);
     private sealed record Envelope(string Data, string Mac);
     private sealed record Snapshot(LaaPlan Plan, byte[] Before, byte[] After, PackageFileSafety.Identity Identity);
 
@@ -38,11 +49,11 @@ internal sealed class LaaPatch(Preparation prep)
         or ArgumentException or NotSupportedException or JsonException or CryptographicException or FormatException or DllNotFoundException or EntryPointNotFoundException
         or System.ComponentModel.Win32Exception;
 
-    private void CheckReady()
+    private void CheckReady(bool requireStopped = true)
     {
         if (!OperatingSystem.IsWindows() || !Environment.Is64BitOperatingSystem)
             throw Bad("Для 4GB требуется 64-разрядная Windows.");
-        if (prep.IsGameRunning) throw Bad("Закройте игру и её настройки.");
+        if (requireStopped && prep.IsGameRunning) throw Bad("Закройте игру и её настройки.");
         if (!string.Equals(Path.GetFileName(Target), "DAOrigins.exe", StringComparison.Ordinal)
             || !string.Equals(Path.GetFileName(Path.GetDirectoryName(Target)), "bin_ship", StringComparison.OrdinalIgnoreCase))
             throw Bad("Разрешён только bin_ship/DAOrigins.exe выбранной игры.");
@@ -52,8 +63,34 @@ internal sealed class LaaPatch(Preparation prep)
             if (drive.DriveType != DriveType.Fixed || !drive.DriveFormat.Equals("NTFS", StringComparison.OrdinalIgnoreCase))
                 throw Bad("Для операции необходимы локальные тома NTFS.");
         }
+        // Lexical overlap checks alone miss NTFS 8.3 aliases. Verify every existing
+        // ancestor uses its real long name (case-insensitive but unambiguous).
+        VerifyAncestors(Target);
+        VerifyAncestors(prep.Documents);
+        VerifyAncestors(prep.PackageStore);
         if (Overlaps(prep.PackageStore, prep.Game) || Overlaps(prep.PackageStore, prep.Documents))
             throw Bad("Хранилище журнала должно быть вне игры и документов.");
+    }
+
+    private static void VerifyAncestors(string path)
+    {
+        path = Preparation.SafePath(path);
+        string root = Path.GetPathRoot(path)!;
+        string parent = root; bool exists = true;
+        foreach (var name in path[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (name != name.TrimEnd(' ', '.') || name.StartsWith(' ') || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                throw Bad("Неоднозначное имя Windows.");
+            string current = Path.Combine(parent, name);
+            if (!exists) { parent = current; continue; }
+            try { _ = File.GetAttributes(current); }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            { exists = false; parent = current; continue; } // Validate remaining names even if missing.
+            int exact = Directory.EnumerateFileSystemEntries(parent)
+                .Count(entry => string.Equals(Path.GetFileName(entry), name, StringComparison.OrdinalIgnoreCase));
+            if (exact != 1) throw Bad("Короткое имя 8.3 или неоднозначный путь Windows. Укажите полный обычный путь.");
+            parent = current;
+        }
     }
 
     private static bool Overlaps(string a, string b) =>
@@ -151,9 +188,10 @@ internal sealed class LaaPatch(Preparation prep)
                 string backup = Path.Combine(stageRoot, "original.bin");
                 string stage = Path.Combine(stageRoot, "patched.bin");
                 string displaced = Path.Combine(stageRoot, "displaced.bin");
-                CreateVerified(backup, snapshot.Before);
+                var backupId = CreateVerified(backup, snapshot.Before);
                 var stageId = CreateVerified(stage, snapshot.After);
-                var record = new Journal(id, approved, snapshot.Identity, stageId, null, "Prepared");
+                var record = new Journal(id, approved, snapshot.Identity, stageId, null, "Prepared", backupId,
+                    PackageFileSafety.Evidence(stageRoot, true), PackageFileSafety.Evidence(Path.GetDirectoryName(target)!, true));
                 historyPins.Verify();
                 Save(record, key, initial: true);
                 intent = true;
@@ -163,16 +201,18 @@ internal sealed class LaaPatch(Preparation prep)
                     || ReadHash(target, approved.Bytes) != approved.OriginalSha256
                     || PackageFileSafety.Evidence(stage, false) != stageId
                     || ReadHash(stage, approved.Bytes) != approved.PatchedSha256
-                    || ReadHash(backup, approved.Bytes) != approved.OriginalSha256)
+                    || ReadHash(backup, approved.Bytes) != approved.OriginalSha256 || PackageFileSafety.Evidence(backup, false) != backupId)
                     throw Bad("Подмена файла, временной копии или оригинала; операция остановлена.");
                 MustBeAbsent(displaced);
                 // Windows ReplaceFile is atomic on the selected NTFS volume, but not a CAS on file identity.
                 // A hostile process with the same user rights could race the leaf name; post-checks
                 // identify ambiguity and preserve the original and displaced objects, not magically prevent it.
+                fault?.Invoke(LaaCheckpoint.BeforeApplyReplace);
                 File.Replace(stage, target, displaced, ignoreMetadataErrors: false);
+                fault?.Invoke(LaaCheckpoint.AfterApplyReplace);
                 pins.Verify(); stagePins.Verify();
                 var patched = PackageFileSafety.Evidence(target, false);
-                if (!SameObject(patched, stageId)
+                if (!AfterReplacement(patched, stageId, snapshot.Identity)
                     || ReadHash(target, approved.Bytes) != approved.PatchedSha256
                     || ReadHash(displaced, approved.Bytes) != approved.OriginalSha256
                     || PackageFileSafety.Evidence(displaced, false) != snapshot.Identity)
@@ -203,11 +243,15 @@ internal sealed class LaaPatch(Preparation prep)
                 byte[] key = Key(create: false);
                 var record = Load(id, key);
                 string target = Target;
-                if (record.Plan.Path != target || record.State != "Committed" || record.Patched == null
-                    || record.Plan.AlreadyEnabled || record.Plan.OriginalSha256 == record.Plan.PatchedSha256)
-                    return Block("Операция не подходит для отката.", id);
+                var resolved = Resolve(record);
+                if (resolved.Report.State != PackageResult.Committed || !resolved.Report.CanRollback || resolved.Patched == null)
+                    return Block(resolved.Report.Message, id);
+                record = record with { Patched = resolved.Patched };
                 string stageRoot = StageRoot(id);
                 using var pins = new PackageFileSafety.ParentPins(Path.GetDirectoryName(target)!, stageRoot);
+                if (PackageFileSafety.Evidence(stageRoot, true) != record.StageDirectory
+                    || PackageFileSafety.Evidence(Path.GetDirectoryName(target)!, true) != record.TargetParent)
+                    return Block("Родительские папки изменились после сверки.", id);
                 using var current = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
                 var snapshot = Inspect(current, target);
                 if (!snapshot.Plan.AlreadyEnabled || snapshot.Plan.OriginalSha256 != record.Plan.PatchedSha256
@@ -216,7 +260,7 @@ internal sealed class LaaPatch(Preparation prep)
                 string original = Path.Combine(stageRoot, "original.bin");
                 string old = Path.Combine(stageRoot, "displaced.bin");
                 byte[] before = ReadExact(original, record.Plan.Bytes);
-                if (Hash(before) != record.Plan.OriginalSha256 || ReadHash(old, record.Plan.Bytes) != record.Plan.OriginalSha256
+                if (Hash(before) != record.Plan.OriginalSha256 || PackageFileSafety.Evidence(original, false) != record.Backup || ReadHash(old, record.Plan.Bytes) != record.Plan.OriginalSha256
                     || PackageFileSafety.Evidence(old, false) != record.Original)
                     return Block("Резервная копия не совпадает; откат запрещён.", id);
                 // Verify that the backup's expected one-bit transform equals the original patch plan.
@@ -227,11 +271,14 @@ internal sealed class LaaPatch(Preparation prep)
                         || backup.Plan.OriginalSha256 != record.Plan.OriginalSha256)
                         return Block("Резервная копия не соответствует плану.", id);
                 }
-                string restore = Path.Combine(stageRoot, "restore-" + Guid.NewGuid().ToString("N") + ".bin");
-                string quarantined = Path.Combine(stageRoot, "rolled-back-" + Guid.NewGuid().ToString("N") + ".bin");
-                var restoreIdentity = CreateVerified(restore, before);
+                string restore = Path.Combine(stageRoot, "restore.bin");
+                string quarantined = Path.Combine(stageRoot, "rolled-back.bin");
+                var restoreIdentity = resolved.RollbackPending
+                    ? record.Restore ?? throw Bad("Нет идентичности подготовленной копии.")
+                    : CreateVerified(restore, before);
+                record = record with { State = "RollbackPrepared", Restore = restoreIdentity };
                 historyPins.Verify();
-                Save(record with { State = "RollbackPrepared" }, key);
+                Save(record, key);
                 intent = true;
                 CheckReady();
                 pins.Verify();
@@ -241,15 +288,18 @@ internal sealed class LaaPatch(Preparation prep)
                     || ReadHash(restore, record.Plan.Bytes) != record.Plan.OriginalSha256)
                     throw Bad("Подмена файла или копии; откат остановлен.");
                 MustBeAbsent(quarantined);
+                fault?.Invoke(LaaCheckpoint.BeforeRollbackReplace);
                 File.Replace(restore, target, quarantined, ignoreMetadataErrors: false);
+                fault?.Invoke(LaaCheckpoint.AfterRollbackReplace);
                 pins.Verify();
-                if (!SameObject(PackageFileSafety.Evidence(target, false), restoreIdentity)
+                var restored = PackageFileSafety.Evidence(target, false);
+                if (!AfterReplacement(restored, restoreIdentity, record.Patched!)
                     || ReadHash(target, record.Plan.Bytes) != record.Plan.OriginalSha256
                     || ReadHash(quarantined, record.Plan.Bytes) != record.Plan.PatchedSha256
                     || PackageFileSafety.Evidence(quarantined, false) != record.Patched)
                     throw Bad("Откат не подтверждён; сохранены резервная копия и журнал.");
                 historyPins.Verify();
-                Save(record with { State = "RolledBack" }, key);
+                Save(record with { State = "RolledBack", Restored = restored }, key);
                 return new(PackageResult.RolledBack, id, "Исходный DAOrigins.exe восстановлен; SHA-256 совпадает.");
             }
             catch (Exception ex) when (Recoverable(ex))
@@ -258,6 +308,153 @@ internal sealed class LaaPatch(Preparation prep)
             }
         }
     }
+
+        internal LaaRecovery Inspect(string transactionId)
+    {
+        lock (Gate)
+        {
+            string backup = "";
+            try
+            {
+                CheckReady(requireStopped: false);
+                string id = CheckedId(transactionId);
+                backup = Path.Combine(StageRoot(id), "original.bin");
+                using var pins = new PackageFileSafety.ParentPins(History);
+                using var guard = ReadHistoryLock();
+                var record = Load(id, Key(create: false));
+                if (record.Plan.Path != Target) throw Bad("Журнал относится к другой игре.");
+                var result = Resolve(record);
+                pins.Verify();
+                return result.Report;
+            }
+            catch (Exception ex) when (Recoverable(ex))
+            { return new(transactionId, PackageResult.NeedsRecovery, ex.Message + " Файлы не перемещены.", backup, false); }
+        }
+    }
+
+    internal IReadOnlyList<LaaRecovery> List()
+    {
+        lock (Gate)
+        {
+            try
+            {
+                CheckReady(requireStopped: false);
+                if (IsAbsent(History)) return [];
+                using var pins = new PackageFileSafety.ParentPins(History);
+                using var guard = ReadHistoryLock();
+                byte[] key = Key(create: false);
+                var results = new List<LaaRecovery>();
+                var files = Directory.EnumerateFiles(History, "*.json").Take(257).ToArray();
+                if (files.Length > 256)
+                    throw Bad("Слишком много журналов LAA. Введите ID операции вручную.");
+                foreach (string file in files.OrderByDescending(f => f, StringComparer.Ordinal))
+                {
+                    string id = Path.GetFileNameWithoutExtension(file);
+                    if (!Guid.TryParseExact(id, "N", out _)) continue;
+                    try
+                    {
+                        var record = Load(id, key);
+                        if (record.Plan.Path != Target) continue;
+                        results.Add(Resolve(record).Report);
+                    }
+                    catch (Exception ex) when (Recoverable(ex))
+                    { results.Add(new(id, PackageResult.NeedsRecovery, ex.Message + " Файлы не перемещены.", "", false)); }
+                }
+                pins.Verify();
+                return results;
+            }
+            catch (Exception ex) when (Recoverable(ex))
+            { return [new("", PackageResult.NeedsRecovery, ex.Message, "", false)]; }
+        }
+    }
+
+    private FileStream ReadHistoryLock()
+    {
+        // Read-only: never create a lock, key, directory, journal or staging file.
+        var file = new FileStream(Preparation.SafePath(Path.Combine(History, "write.lock")),
+            FileMode.Open, FileAccess.Read, FileShare.Read);
+        try { _ = PackageFileSafety.Evidence(file.SafeFileHandle, false); return file; }
+        catch { file.Dispose(); throw; }
+    }
+
+    private Resolved Resolve(Journal record)
+    {
+        string target = Target;
+        string root = StageRoot(record.Id);
+        string backup = Path.Combine(root, "original.bin"), stage = Path.Combine(root, "patched.bin"),
+            displaced = Path.Combine(root, "displaced.bin"), restore = Path.Combine(root, "restore.bin"),
+            quarantine = Path.Combine(root, "rolled-back.bin");
+        Resolved Result(PackageResult state, string message, PackageFileSafety.Identity? patched = null, bool pending = false) =>
+            new(new(record.Id, state, message, backup, state == PackageResult.Committed && !prep.IsGameRunning), patched, pending);
+        if (record.Plan.Path != target || record.Plan.AlreadyEnabled || record.Plan.FileIdentity != record.Original
+            || record.Plan.OriginalSha256 == record.Plan.PatchedSha256 || record.Backup == null
+            || record.StageDirectory == null || record.TargetParent == null)
+            return Result(PackageResult.NeedsRecovery, "Журнал не содержит достаточно подтверждённых сведений; ручное восстановление.");
+        using var pins = new PackageFileSafety.ParentPins(Path.GetDirectoryName(target)!, root);
+        if (PackageFileSafety.Evidence(root, true) != record.StageDirectory
+            || PackageFileSafety.Evidence(Path.GetDirectoryName(target)!, true) != record.TargetParent
+            || !Matches(backup, record.Backup, record.Plan.Bytes, record.Plan.OriginalSha256))
+            return Result(PackageResult.NeedsRecovery, "Резервная папка, папка игры или оригинал изменились; ручное восстановление.");
+        var actual = PackageFileSafety.Evidence(target, false);
+        string actualHash = ReadHash(target, record.Plan.Bytes);
+        bool originalAtTarget = actual == record.Original && actualHash == record.Plan.OriginalSha256;
+        bool patchedAtTarget = AfterReplacement(actual, record.Stage, record.Original)
+            && actualHash == record.Plan.PatchedSha256 && (record.Patched == null || record.Patched == actual);
+        bool originalDisplaced = Matches(displaced, record.Original, record.Plan.Bytes, record.Plan.OriginalSha256);
+        bool stageAbsent = IsAbsent(stage), restoreAbsent = IsAbsent(restore), quarantineAbsent = IsAbsent(quarantine);
+        Resolved Verified(PackageResult state, string message, PackageFileSafety.Identity? patched = null, bool pending = false)
+        {
+            pins.Verify();
+            if (PackageFileSafety.Evidence(target, false) != actual || ReadHash(target, record.Plan.Bytes) != actualHash
+                || !Matches(backup, record.Backup!, record.Plan.Bytes, record.Plan.OriginalSha256))
+                return Result(PackageResult.NeedsRecovery, "Файл изменился в ходе сверки.");
+            return Result(state, message, patched, pending);
+        }
+        pins.Verify();
+
+        if (record.State == "Prepared" && restoreAbsent && quarantineAbsent)
+        {
+            if (originalAtTarget && Matches(stage, record.Stage, record.Plan.Bytes, record.Plan.PatchedSha256) && IsAbsent(displaced))
+                return Verified(PackageResult.Prepared, "Остановка до замены. Исходный EXE не изменён; откат не требуется.");
+            if (patchedAtTarget && originalDisplaced && stageAbsent)
+                return Verified(PackageResult.Committed, "Замена подтверждена после прерывания; доступен явный откат.", actual);
+        }
+        else if (record.State == "Committed" && record.Patched != null && patchedAtTarget && originalDisplaced && stageAbsent
+            && restoreAbsent && quarantineAbsent)
+            return Verified(PackageResult.Committed, "Установка подтверждена; доступен явный откат.", actual);
+        else if ((record.State is "RollbackPrepared" or "RolledBack") && record.Patched != null
+            && record.Restore != null && originalDisplaced && stageAbsent)
+        {
+            if (record.State == "RollbackPrepared" && patchedAtTarget && quarantineAbsent
+                && Matches(restore, record.Restore, record.Plan.Bytes, record.Plan.OriginalSha256))
+                return Verified(PackageResult.Committed, "Откат прерван до замены. Можно явно продолжить подтверждённый откат.", actual, true);
+            if (restoreAbsent && AfterReplacement(actual, record.Restore, record.Patched)
+                && actualHash == record.Plan.OriginalSha256 && (record.Restored == null || record.Restored == actual)
+                && Matches(quarantine, record.Patched, record.Plan.Bytes, record.Plan.PatchedSha256))
+                return Verified(PackageResult.RolledBack, "Откат подтверждён; исходный EXE восстановлен.");
+        }
+        return Result(PackageResult.NeedsRecovery, "Состояние файлов неоднозначно или они изменились; никакого переноса. Сохранены копии для ручного восстановления.");
+    }
+
+    private static bool IsAbsent(string path)
+    {
+        path = Preparation.SafePath(path);
+        try { _ = File.GetAttributes(path); return false; }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return true; }
+    }
+
+    private static bool Matches(string path, PackageFileSafety.Identity expected, long size, string hash)
+    {
+        if (IsAbsent(path)) return false;
+        return PackageFileSafety.Evidence(path, false) == expected && ReadHash(path, size) == hash
+            && PackageFileSafety.Evidence(path, false) == expected;
+    }
+
+    // ReplaceFile preserves security/attributes of the displaced destination, but uses the
+    // replacement object's identity. Any different metadata is ambiguous, not a success.
+    private static bool AfterReplacement(PackageFileSafety.Identity actual, PackageFileSafety.Identity replacement,
+        PackageFileSafety.Identity original) => SameObject(actual, replacement)
+        && actual.SecurityHash == original.SecurityHash && actual.Attributes == original.Attributes;
 
     private static bool SameObject(PackageFileSafety.Identity a, PackageFileSafety.Identity b)
         => a.Volume == b.Volume && a.IndexHigh == b.IndexHigh && a.IndexLow == b.IndexLow;

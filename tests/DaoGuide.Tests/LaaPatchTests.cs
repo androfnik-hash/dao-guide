@@ -4,6 +4,7 @@ using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
 using System.Runtime.InteropServices;
+using System.Text;
 using DaoGuide;
 
 static class LaaPatchTests
@@ -11,6 +12,8 @@ static class LaaPatchTests
     [DllImport("kernel32.dll", EntryPoint = "CreateHardLinkW", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CreateHardLinkW(string link, string existing, IntPtr reserved);
+    [DllImport("kernel32.dll", EntryPoint = "GetShortPathNameW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint GetShortPathName(string longPath, StringBuilder shortPath, uint capacity);
     static bool Rejected(Action action)
     {
         try { action(); return false; }
@@ -48,6 +51,9 @@ static class LaaPatchTests
         File.WriteAllBytes(exe, original);
         var prep = new Preparation(game, docs, store, () => false);
         var service = new LaaPatch(prep);
+        check(service.List().Count == 0 && !Directory.Exists(store)
+            && service.Inspect(Guid.NewGuid().ToString("N")).State == PackageResult.NeedsRecovery
+            && !Directory.Exists(store), "LAA empty recovery inspection never creates journal files");
         var plan = service.Preview();
         check(!plan.AlreadyEnabled && plan.OriginalSha256 == Hash(original) && plan.Path == exe
             && File.ReadAllBytes(exe).SequenceEqual(original) && !Directory.Exists(store), "LAA read-only preview and original hash");
@@ -131,6 +137,100 @@ static class LaaPatchTests
         finally { File.Move(finalFile, exe); }
         File.WriteAllText(exe + ":alternate", "ADS fixture");
         check(Rejected(() => service.Preview()), "LAA refuses named NTFS streams");
+        // Independent transaction fixtures for each crash checkpoint.
+        void RecoveryFixture(LaaCheckpoint cut, bool rollbackCut, bool afterMove)
+        {
+            string sub = Path.Combine(root, cut.ToString());
+            string g = Path.Combine(sub, "game"), d = Path.Combine(sub, "BioWare", "Dragon Age"),
+                st = Path.Combine(sub, "store"), x = Path.Combine(g, "bin_ship", "DAOrigins.exe");
+            Directory.CreateDirectory(Path.GetDirectoryName(x)!);
+            Directory.CreateDirectory(Path.Combine(g, "packages", "core"));
+            Directory.CreateDirectory(d);
+            File.WriteAllBytes(x, original);
+            var p = new Preparation(g, d, st, () => false);
+            var stable = new LaaPatch(p);
+            var interrupted = LaaPatch.ForTests(p, cp => { if (cp == cut) throw new IOException("Synthetic interruption"); });
+            var first = rollbackCut ? stable.Apply(stable.Preview()) : interrupted.Apply(interrupted.Preview());
+            var result = rollbackCut ? interrupted.Rollback(first.Id!) : first;
+            check(result.State == PackageResult.NeedsRecovery && result.Id != null, "LAA interrupted intent: " + cut);
+            string id = result.Id!;
+            string intentPath = Path.Combine(st, "laa-transactions", id + ".json");
+            byte[] intentBytes = File.ReadAllBytes(intentPath);
+            var state = stable.Inspect(id);
+            var listed = stable.List();
+            var expected = rollbackCut ? (afterMove ? PackageResult.RolledBack : PackageResult.Committed)
+                : (afterMove ? PackageResult.Committed : PackageResult.Prepared);
+            bool canRollback = expected == PackageResult.Committed;
+            check(state.State == expected && state.CanRollback == canRollback
+                && listed.Count == 1 && listed[0] == state, "LAA journal reconciled read-only: " + cut);
+            var expectedBytes = rollbackCut ? (afterMove ? original : patched) : (afterMove ? patched : original);
+            check(File.ReadAllBytes(x).SequenceEqual(expectedBytes) && intentBytes.SequenceEqual(File.ReadAllBytes(intentPath)),
+                "LAA reconciliation did not move files or rewrite journal: " + cut);
+            if (canRollback)
+            {
+                check(stable.Rollback(id).State == PackageResult.RolledBack
+                    && File.ReadAllBytes(x).SequenceEqual(original), "LAA explicit rollback after reconciliation: " + cut);
+            }
+            else
+                check(stable.Rollback(id).State == PackageResult.Blocked, "LAA uncommitted/rolled back cannot rollback: " + cut);
+        }
+        RecoveryFixture(LaaCheckpoint.BeforeApplyReplace, false, false);
+        RecoveryFixture(LaaCheckpoint.AfterApplyReplace, false, true);
+        RecoveryFixture(LaaCheckpoint.BeforeRollbackReplace, true, false);
+        RecoveryFixture(LaaCheckpoint.AfterRollbackReplace, true, true);
+        var aliasGame = Path.Combine(root, "A Long Directory For Alias Testing");
+        var aliasExe = Path.Combine(aliasGame, "bin_ship", "DAOrigins.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(aliasExe)!);
+        Directory.CreateDirectory(Path.Combine(aliasGame, "packages", "core"));
+        File.WriteAllBytes(aliasExe, original);
+        var shortPath = new StringBuilder(1024);
+        uint shortLength = GetShortPathName(aliasGame, shortPath, (uint)shortPath.Capacity);
+        if (shortLength > 0 && shortLength < shortPath.Capacity
+            && !string.Equals(shortPath.ToString(), aliasGame, StringComparison.OrdinalIgnoreCase))
+        {
+            var alias = new LaaPatch(new Preparation(shortPath.ToString(), docs, store, () => false));
+            bool rejectedOrCanonical = Rejected(() => alias.Preview());
+            if (!rejectedOrCanonical)
+                rejectedOrCanonical = string.Equals(alias.Preview().Path, aliasExe, StringComparison.OrdinalIgnoreCase);
+            check(rejectedOrCanonical, "LAA 8.3 input is rejected or resolves to verified canonical long path");
+        }
+        else Console.WriteLine("SKIP LAA 8.3 fixture: short names disabled");
+        // Crash after apply, then drift: both reconciliation and explicit rollback must refuse.
+        string drift = Path.Combine(root, "drift");
+        string dg = Path.Combine(drift, "game"), dd = Path.Combine(drift, "BioWare", "Dragon Age"),
+            ds = Path.Combine(drift, "store"), dx = Path.Combine(dg, "bin_ship", "DAOrigins.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(dx)!);
+        Directory.CreateDirectory(Path.Combine(dg, "packages", "core"));
+        Directory.CreateDirectory(dd);
+        File.WriteAllBytes(dx, original);
+        var dp = new Preparation(dg, dd, ds, () => false);
+        var interruptedDrift = LaaPatch.ForTests(dp, cp =>
+        { if (cp == LaaCheckpoint.AfterApplyReplace) throw new IOException("Synthetic interruption"); });
+        var dr = interruptedDrift.Apply(interruptedDrift.Preview());
+        check(dr.State == PackageResult.NeedsRecovery && dr.Id != null, "LAA drift fixture leaves durable intent");
+        var stableDrift = new LaaPatch(dp);
+        string db = Path.Combine(drift, ".DaoGuide-LAA-" + dr.Id, "original.bin");
+        File.SetAttributes(db, File.GetAttributes(db) | FileAttributes.Hidden);
+        check(stableDrift.Inspect(dr.Id!).State == PackageResult.NeedsRecovery
+            && stableDrift.Rollback(dr.Id!).State == PackageResult.Blocked, "LAA after-crash changed backup metadata blocks rollback");
+        File.SetAttributes(db, File.GetAttributes(db) & ~FileAttributes.Hidden);
+        File.WriteAllBytes(dx, original);
+        check(stableDrift.Inspect(dr.Id!).State == PackageResult.NeedsRecovery
+            && stableDrift.Rollback(dr.Id!).State == PackageResult.Blocked, "LAA after-crash target content drift blocks rollback");
+        File.WriteAllBytes(dx, patched);
+        File.WriteAllBytes(db, different);
+        var blocked = stableDrift.Inspect(dr.Id!);
+        check(blocked.State == PackageResult.NeedsRecovery && !blocked.CanRollback
+            && stableDrift.Rollback(dr.Id!).State == PackageResult.Blocked
+            && File.ReadAllBytes(dx).SequenceEqual(patched), "LAA after-crash backup drift prevents reconciliation or rollback");
+        File.WriteAllBytes(db, original);
+        var expectedBackup = File.ReadAllBytes(db);
+        var replacement = Path.Combine(drift, "replacement.bin");
+        File.WriteAllBytes(replacement, expectedBackup);
+        File.Move(db, Path.Combine(drift, "old-backup.bin"));
+        File.Move(replacement, db);
+        check(stableDrift.Inspect(dr.Id!).State == PackageResult.NeedsRecovery
+            && stableDrift.Rollback(dr.Id!).State == PackageResult.Blocked, "LAA same-byte backup replacement identity is ambiguous");
         // Cleanup is intentionally left to the test harness; no real game path is ever accessed.
     }
 }
