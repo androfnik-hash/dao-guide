@@ -6,9 +6,11 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.2.0</Version>
+    <Version>0.2.1</Version>
+    <Copyright>© 2027 DAO Guide</Copyright>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Content/ru.json" />
+    <EmbeddedResource Include="../../packaging/RuntimeTerms.txt" LogicalName="DaoGuide.RuntimeTerms.txt" />
   </ItemGroup>
 </Project>

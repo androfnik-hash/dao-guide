@@ -14,7 +14,10 @@
           <TextBlock Text="Кодекс&#10;Серого Стража" FontFamily="Georgia" FontSize="26" LineHeight="34" TextAlignment="Center"/>
           <Border BorderBrush="{DynamicResource Bronze}" BorderThickness="0,1,0,0" Margin="12,22,12,0"/>
         </StackPanel>
-        <TextBlock DockPanel.Dock="Bottom" Margin="18,14" FontSize="15" Foreground="{DynamicResource Muted}" Text="Спойлеры скрыты"/>
+        <StackPanel DockPanel.Dock="Bottom" Margin="18,14">
+          <TextBlock FontSize="15" Foreground="{DynamicResource Muted}" Text="Спойлеры скрыты"/>
+          <TextBlock FontSize="12" Foreground="{DynamicResource Muted}" Text="© 2027 DAO Guide"/>
+        </StackPanel>
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel x:Name="Menu"/>
         </ScrollViewer>
