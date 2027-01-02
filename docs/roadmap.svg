@@ -4,7 +4,7 @@
 <rect width="1400" height="1050" fill="url(#bg)"/>
 <rect x="22" y="22" width="1356" height="1006" rx="16" stroke="#95754a" stroke-width="2" fill="none"/>
 <g font-family="Segoe UI, Arial, sans-serif">
-<path d="M66 58 L91 68 L116 58 L116 85 Q116 108 91 122 Q66 108 66 85 Z" fill="#653333" stroke="#caab72" stroke-width="2"/><path d="M91 70 V107 M77 85 H105" stroke="#caab72" stroke-width="2"/>
+<g transform="translate(17 11) scale(.8)"><path d="M66 58 L91 68 L116 58 L116 85 Q116 108 91 122 Q66 108 66 85 Z" fill="#653333" stroke="#caab72" stroke-width="2"/><path d="M91 70 V107 M77 85 H105" stroke="#caab72" stroke-width="2"/></g>
 <text x="138" y="86" fill="#d7bb81" font-size="22" font-weight="700" letter-spacing="2">DAO GUIDE  /  КОДЕКС СЕРОГО СТРАЖА</text>
 <text x="63" y="151" fill="#f5e4bd" font-size="48" font-family="Georgia, serif" font-weight="700">Дорожная карта</text>
 <text x="1335" y="150" text-anchor="end" fill="#c2b39e" font-size="18">2 ЯНВАРЯ 2027</text>
