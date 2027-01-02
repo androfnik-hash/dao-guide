@@ -6,10 +6,12 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets/DaoGuide.ico</ApplicationIcon>
     <Version>0.3.0</Version>
     <Copyright>© 2027 DAO Guide</Copyright>
   </PropertyGroup>
   <ItemGroup>
+    <Resource Include="Assets/DaoGuide.ico" />
     <EmbeddedResource Include="Content/ru.json" />
     <EmbeddedResource Include="Content/route.ru.json" LogicalName="DaoGuide.Content.route.ru.json" WithCulture="false" />
     <EmbeddedResource Include="../../packaging/RuntimeTerms.txt" LogicalName="DaoGuide.RuntimeTerms.txt" />

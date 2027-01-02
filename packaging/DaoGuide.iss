@@ -12,6 +12,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\artifacts\0.3.0
 OutputBaseFilename=DaoGuide-Setup
+SetupIconFile=..\src\DaoGuide\Assets\DaoGuide.ico
 UninstallDisplayIcon={app}\DaoGuide.exe
 Compression=lzma2
 SolidCompression=yes
