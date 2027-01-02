@@ -1,6 +1,7 @@
 using System.IO;
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
+using System.Text;
 using Microsoft.Win32.SafeHandles;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
@@ -46,13 +47,14 @@ internal sealed class DazipCacheService
                 profile = profiles.SingleOrDefault(x => x.Id == id) ?? throw Bad("Неизвестный пакет.");
                 ValidateProfile(profile);
                 archive = Safe(archive); source = Safe(source);
+                string game = Safe(prep.Game), documents = Safe(prep.Documents);
                 string store = Safe(prep.PackageStore);
                 string cache = Safe(Path.Combine(store, "local-packages"));
                 target = Safe(Path.Combine(cache, id));
-                if (new[] { prep.Game, prep.Documents, store }.Any(root =>
+                if (new[] { game, documents, store }.Any(root =>
                     Inside(archive, root) || Inside(source, root) || Inside(root, source))
-                    || Inside(archive, source) || Inside(store, prep.Game) || Inside(store, prep.Documents)
-                    || Inside(prep.Game, store) || Inside(prep.Documents, store))
+                    || Inside(archive, source) || Inside(store, game) || Inside(store, documents)
+                    || Inside(game, store) || Inside(documents, store))
                     throw Bad("Выберите отдельный локальный архив и папку вне игры, документов игры и хранилища приложения.");
                 using var input = new SelectedFiles(archive, source, profile);
                 input.Verify();
@@ -89,6 +91,7 @@ internal sealed class DazipCacheService
                         stagePins.Verify(); cachePins.Verify();
                         var path = Safe(Path.Combine(stage, file.Name));
                         using var dest = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+                        VerifyCanonical(path, dest.SafeFileHandle);
                         var origin = input.Streams[file.Name]; origin.Position = 0;
                         if (origin.Length != file.Bytes) throw Bad("Размер исходного DAZIP изменился.");
                         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -136,7 +139,42 @@ internal sealed class DazipCacheService
     {
         if (string.IsNullOrWhiteSpace(path) || path.Split('\\', '/').Any(x => x.EndsWith(' ') || x.EndsWith('.')))
             throw Bad("Недопустимый путь.");
-        return Preparation.SafePath(path);
+        string full = Preparation.SafePath(path);
+        string lexical = Path.TrimEndingDirectorySeparator(path.Replace('/', '\\'));
+        if (lexical.Length != full.Length || lexical.Length < 2 ||
+            char.ToUpperInvariant(lexical[0]) != char.ToUpperInvariant(full[0]) ||
+            !lexical.AsSpan(1).SequenceEqual(full.AsSpan(1)))
+            throw Bad("Используйте фактическое имя пути, без псевдонимов.");
+        // Even a path with a nonexistent leaf must have a canonical, existing ancestor.
+        // The handle's normalized DOS path resolves 8.3 aliases and substituted drives.
+        // Comparing all components at once avoids lexical overlap bypasses.
+        for (string? p = full; p != null; p = Path.GetDirectoryName(p))
+        {
+            FileAttributes attributes;
+            try { attributes = File.GetAttributes(p); }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { continue; }
+            using var handle = PackageFileSafety.OpenMetadata(p, attributes.HasFlag(FileAttributes.Directory));
+            VerifyCanonical(p, handle);
+            return full;
+        }
+        throw Bad("Не удалось подтвердить путь.");
+    }
+    [DllImport("kernel32.dll", EntryPoint = "GetFinalPathNameByHandleW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint GetFinalPathNameByHandle(SafeFileHandle file, StringBuilder path, uint length, uint flags);
+    private static void VerifyCanonical(string expected, SafeFileHandle handle)
+    {
+        if (!OperatingSystem.IsWindows()) throw Bad("Требуется Windows.");
+        var final = new StringBuilder(32768);
+        uint size = GetFinalPathNameByHandle(handle, final, (uint)final.Capacity, 0);
+        const string prefix = @"\\?\";
+        if (size == 0 || size >= final.Capacity || !final.ToString().StartsWith(prefix, StringComparison.Ordinal))
+            throw Bad("Не удалось подтвердить каноническое имя NTFS.");
+        string actual = Path.TrimEndingDirectorySeparator(final.ToString()[prefix.Length..]);
+        expected = Path.TrimEndingDirectorySeparator(expected);
+        if (actual.Length != expected.Length || actual.Length < 2 ||
+            char.ToUpperInvariant(actual[0]) != char.ToUpperInvariant(expected[0]) ||
+            !actual.AsSpan(1).SequenceEqual(expected.AsSpan(1)))
+            throw Bad("Используйте фактическое имя папки или файла, без псевдонимов и подмен.");
     }
     private static bool Present(string path)
     {
@@ -192,7 +230,13 @@ internal sealed class DazipCacheService
         if (!Matches(Convert.ToHexString(SHA256.HashData(file)), sha)) throw Bad("SHA-256 файла не совпадает с образцом.");
         file.Position = 0;
     }
-    private static FileStream OpenRead(string path) => new(Safe(path), FileMode.Open, FileAccess.Read, FileShare.Read);
+    private static FileStream OpenRead(string path)
+    {
+        path = Safe(path);
+        var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        try { VerifyCanonical(path, stream.SafeFileHandle); return stream; }
+        catch { stream.Dispose(); throw; }
+    }
     private static PackageFileSafety.Identity VerifyTree(string root, IReadOnlyList<DazipFile> files)
     {
         using var pins = new PackageFileSafety.ParentPins(root);

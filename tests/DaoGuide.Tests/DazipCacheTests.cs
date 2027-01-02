@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.IO;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
@@ -12,6 +13,8 @@ static class DazipCacheTests
     [DllImport("kernel32.dll", EntryPoint="CreateHardLinkW", CharSet=CharSet.Unicode, SetLastError=true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CreateHardLink(string link, string existing, IntPtr security);
+    [DllImport("kernel32.dll", EntryPoint="GetShortPathNameW", CharSet=CharSet.Unicode, SetLastError=true)]
+    private static extern uint GetShortPathName(string path, StringBuilder shortPath, uint size);
     static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
     static byte[] Dazip(string uid)
     {
@@ -25,7 +28,7 @@ static class DazipCacheTests
     {
         string root = Path.Combine(Path.GetTempPath(), "DaoDazipTest-" + Guid.NewGuid().ToString("N"));
         string game = Path.Combine(root, "game"), docs = Path.Combine(root, "BioWare", "Dragon Age"),
-            store = Path.Combine(root, "store"), source = Path.Combine(root, "source");
+            store = Path.Combine(root, "store"), source = Path.Combine(root, "source long folder");
         Directory.CreateDirectory(Path.Combine(game, "bin_ship"));
         Directory.CreateDirectory(Path.Combine(game, "packages", "core"));
         Directory.CreateDirectory(docs);
@@ -115,7 +118,39 @@ static class DazipCacheTests
             "DAZIP source under game documents rejected");
         check(svc.Preview("../../outside",archive,source).State==DazipCacheState.Blocked,
             "DAZIP profile path traversal refused");
-        var cached=svc.Cache(id,archive,source,true);
+        // Use valid source content in prohibited locations, not just empty folders.
+        foreach (var forbidden in new[]{game,docs,store})
+        {
+            string sub=Path.Combine(forbidden,"valid-source"); Directory.CreateDirectory(sub);
+            File.WriteAllBytes(Path.Combine(sub,name),bytes);
+            check(svc.Preview(id,archive,sub).State==DazipCacheState.Blocked,
+                "DAZIP valid source in protected root rejected");
+        }
+        string protectedArchive=Path.Combine(game,"copy.rar"); File.Copy(archive,protectedArchive);
+        check(svc.Preview(id,protectedArchive,source).State==DazipCacheState.Blocked,
+            "DAZIP exact outer archive within game rejected");
+        string overlapStore = Path.Combine(source,"store");
+        var badPrep = new Preparation(game,docs,overlapStore,()=>false);
+        check(DazipCacheService.ForTests(badPrep,profile).Preview(id,archive,source).State==DazipCacheState.Blocked,
+            "DAZIP source ancestor of cache store rejected");
+        if (OperatingSystem.IsWindows())
+        {
+            var shortName=new StringBuilder(32768);
+            uint n=GetShortPathName(source,shortName,(uint)shortName.Capacity);
+            if(n>0 && n<shortName.Capacity && !shortName.ToString().Equals(source,StringComparison.OrdinalIgnoreCase))
+                check(svc.Preview(id,archive,shortName.ToString()).State==DazipCacheState.Blocked,
+                    "DAZIP 8.3 alias of exact source rejected");
+            else Console.WriteLine("SKIP DAZIP 8.3 alias: NTFS short names unavailable");
+            string reparse=Path.Combine(root,"linked-source");
+            try
+            {
+                Directory.CreateSymbolicLink(reparse, source);
+                check(svc.Preview(id,archive,reparse).State==DazipCacheState.Blocked,
+                    "DAZIP redirected source folder rejected");
+            }
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or NotSupportedException)
+            { Console.WriteLine("SKIP DAZIP reparse fixture: " + ex.GetType().Name); }
+        }        var cached=svc.Cache(id,archive,source,true);
         check(cached.State==DazipCacheState.Cached && Directory.GetFiles(target).Select(Path.GetFileName)
             .SequenceEqual(new[]{name}),"DAZIP cache new profile atomic copy");
         check(File.ReadAllBytes(Path.Combine(target,name)).SequenceEqual(bytes) && File.ReadAllBytes(input).SequenceEqual(bytes)
