@@ -31,6 +31,7 @@ static class SetupWizardTests
         check(Rejected(() => wizard.Advance(WizardCompletion.Manual)) && wizard.Index == 0, "Wizard requires valid paths");
         wizard.AcceptPaths(prep);
         wizard.Save(path);
+        check(wizard.PageIndex == 1 && SetupWizard.PageTitles.Count == 5, "Five logical pages preserve v1 storage");
         check(wizard.Index == 1 && wizard.CompletionAt(0) == WizardCompletion.Manual, "Wizard accepts valid paths");
         wizard.Advance(WizardCompletion.Skipped);
         wizard.Advance(WizardCompletion.Manual);
@@ -43,6 +44,21 @@ static class SetupWizardTests
         reopened.OpenPaths();
         reopened.AcceptPaths(prep);
         check(reopened.CompletionAt(1) == WizardCompletion.Skipped, "Same paths retain manual decisions");
+        var grouped = SetupWizard.Load(path);
+        grouped.ValidateResume(store);
+        check(grouped.PageIndex == 2, "Legacy language index maps to grouped Russian page");
+        grouped.BackPage();
+        check(grouped.PageIndex == 1, "Grouped back returns to DLC");
+        grouped.AdvancePage(WizardCompletion.Manual);
+        check(grouped.PageIndex == 2 && grouped.CompletionAt(1) == WizardCompletion.Skipped
+            && grouped.CompletionAt(2) == WizardCompletion.Manual && grouped.CompletionAt(5) == WizardCompletion.Manual,
+            "Grouped advance preserves prior skip/manual marks and includes Tale");
+        grouped.AdvancePage(WizardCompletion.Skipped);
+        check(grouped.PageIndex == 3 && grouped.CompletionAt(3) == WizardCompletion.Skipped
+            && grouped.CompletionAt(4) == WizardCompletion.Skipped, "Grouped Russian skip marks both legacy IDs");
+        grouped.AdvancePage(WizardCompletion.Manual);
+        grouped.AdvancePage(WizardCompletion.Manual);
+        check(grouped.Finished && grouped.PageIndex == 4, "Grouped wizard ends on the fifth page");
         string docs2 = Path.Combine(root, "Other", "BioWare", "Dragon Age");
         Directory.CreateDirectory(docs2);
         reopened.OpenPaths();

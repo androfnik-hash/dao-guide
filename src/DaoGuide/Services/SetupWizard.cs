@@ -19,6 +19,20 @@ public sealed class SetupWizard
         new("fixes", "Исправления и интерфейс"),
         new("final", "Язык, заставки и итоговая проверка")
     });
+    // Keep the v1 IDs and marks stable even though the wizard now presents five pages.
+    public static IReadOnlyList<string> PageTitles { get; } = Array.AsReadOnly(new[] { "Папки", "DLC", "Русский язык", "Дополнительно", "Готово" });
+    private static readonly int[][] PageSteps = [[0], [1, 2, 5], [3, 4], [6], [7]];
+    public int PageIndex => Array.FindIndex(PageSteps, group => group.Contains(Index));
+    public void BackPage() => state = state with { Index = PageSteps[Math.Max(0, PageIndex - 1)][0] };
+    public void AdvancePage(WizardCompletion completion)
+    {
+        if (!validPaths || PageIndex == 0 || completion is not (WizardCompletion.Manual or WizardCompletion.Skipped))
+            throw new InvalidDataException("Сначала проверьте и сохраните папки.");
+        int page = PageIndex;
+        foreach (int i in PageSteps[page])
+            if (CompletionAt(i) == WizardCompletion.Pending) state.Completed[Steps[i].Id] = completion;
+        state = state with { Index = PageSteps[Math.Min(page + 1, PageSteps.Length - 1)][0] };
+    }
     private sealed record State(int Version, int Index, string Game, string Documents,
         Dictionary<string, WizardCompletion> Completed);
     private State state = new(1, 0, "", "", []);

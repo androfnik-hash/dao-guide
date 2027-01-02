@@ -11,14 +11,14 @@ public partial class MainWindow
     private SetupWizard? wizard;
     private bool advancedPreparation;
     private string WizardPath => Path.Combine(Path.GetDirectoryName(path)!, "setup-wizard.json");
+    private string packageRoot = Path.Combine(AppContext.BaseDirectory, "Packages");
 
     private void ShowPreparation()
     {
         try { if (wizard == null) { wizard = SetupWizard.Load(WizardPath); if (wizard.Game.Length > 0) gamePath = wizard.Game; if (wizard.Documents.Length > 0) documentsPath = wizard.Documents; } }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            Page.Children.Add(Text("Не удалось прочитать состояние мастера. Не меняем локальные файлы. " + ex.Message));
-            Page.Children.Add(Button("Расширенная диагностика", () => { advancedPreparation = true; Render(); }));
+            Page.Children.Add(Text("Не удалось прочитать состояние мастера: " + ex.Message));
             return;
         }
         var state = wizard;
@@ -26,44 +26,32 @@ public partial class MainWindow
         if (TryMissingLaaRecovery(state, store)) return;
         if (advancedPreparation)
         {
-            Page.Children.Add(Button("Вернуться в мастер подготовки", () => { advancedPreparation = false; Render(); }));
+            Page.Children.Add(Button("← Вернуться к мастеру", () => { advancedPreparation = false; Render(); }));
             ShowAdvancedPreparation();
             return;
         }
         var prep = state.ValidateResume(store);
-        var step = SetupWizard.Steps[state.Index];
-        Page.Children.Add(Text($"Мастер подготовки · шаг {state.Index + 1} из {SetupWizard.Steps.Count}", "Subheading"));
-        Page.Children.Add(Text(step.Title, "Heading"));
-        Page.Children.Add(new ProgressBar { Minimum = 0, Maximum = SetupWizard.Steps.Count, Value = state.Index + 1, Height = 8, Foreground = (System.Windows.Media.Brush)FindResource("Gold"), Background = (System.Windows.Media.Brush)FindResource("Slate"), Margin = new Thickness(0, 0, 0, 12) });
-        Page.Children.Add(Text("Мастер ничего не запускает без подтверждения. Ручная отметка не доказывает установку."));
-        if (state.Recovered) Page.Children.Add(Text("Повреждено сохранение мастера. Оригинал будет оставлен в отдельной копии при сохранении проверенных папок."));
-        var reminders = SetupWizardPreferences.Read(Path.Combine(store, "setup-preferences.txt"));
-        if (reminders.Count > 0) Page.Children.Add(Text("Выбрано в установщике как напоминание: " + string.Join("; ", SetupWizard.Steps.Where(s => reminders.Contains(s.Id)).Select(s => s.Title)) + ". Эти шаги ещё не выполнены."));
-        var overview = new Expander { Header = "Все 8 шагов и отметки", Margin = new Thickness(0, 8, 0, 8) };
-        var list = new StackPanel();
-        for (int i = 0; i < SetupWizard.Steps.Count; i++)
-            list.Children.Add(Text($"{i+1}. {SetupWizard.Steps[i].Title} · {CompletionLabel(state.CompletionAt(i))}"));
-        overview.Content = list;
-        Page.Children.Add(overview);
+        int currentPage = state.PageIndex;
+        Page.Children.Add(Text($"Подготовка игры · {currentPage + 1} из 5", "Subheading"));
+        Page.Children.Add(Text(SetupWizard.PageTitles[currentPage], "Heading"));
+        Page.Children.Add(new ProgressBar { Minimum = 0, Maximum = 5, Value = currentPage + 1, Height = 6, Background = (System.Windows.Media.Brush)FindResource("Slate"), Foreground = (System.Windows.Media.Brush)FindResource("Gold"), Margin = new Thickness(0, 0, 0, 12) });
+        if (state.Recovered) Page.Children.Add(Text("Состояние мастера повреждено. При сохранении будет оставлена резервная копия."));
         var notice = Text("");
-        void SaveRender(Action action)
+        void SaveRender(Action action) => TryStep(() => { action(); state.Save(WizardPath); Render(); }, notice);
+        if (currentPage == 0)
         {
-            TryStep(() => { action(); state.Save(WizardPath); Render(); }, notice);
-        }
-        if (state.Index == 0)
-        {
+            Page.Children.Add(Text("Укажите, где установлена игра и где хранятся её настройки и сохранения."));
             var game = FolderField("Папка игры", gamePath);
             var docs = FolderField("Папка BioWare\\Dragon Age", documentsPath);
             game.TextChanged += (_, _) => gamePath = game.Text;
             docs.TextChanged += (_, _) => documentsPath = docs.Text;
-            Page.Children.Add(Text("Проверьте, что корневая папка игры содержит bin_ship и packages. Если папки документов ещё нет, самостоятельно запустите игру один раз и закройте её."));
-            Page.Children.Add(Button("Найти в библиотеках Steam", () => TryStep(() =>
+            Page.Children.Add(Button("Найти игру в Steam", () => TryStep(() =>
             {
                 string? steam = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string;
-                if (string.IsNullOrWhiteSpace(steam)) throw new IOException("Steam не найден. Укажите папку вручную.");
+                if (string.IsNullOrWhiteSpace(steam)) throw new IOException("Steam не найден. Выберите папку вручную.");
                 var matches = Preparation.FindGames(steam);
                 if (matches.Count == 1) game.Text = matches[0];
-                else if (matches.Count == 0) notice.Text = "Игра не найдена. Укажите папку вручную.";
+                else if (matches.Count == 0) notice.Text = "Игра не найдена. Выберите папку вручную.";
                 else
                 {
                     var choices = new ComboBox { ItemsSource = matches, SelectedIndex = 0 };
@@ -72,122 +60,112 @@ public partial class MainWindow
                     Page.Children.Insert(Page.Children.IndexOf(notice), choices);
                 }
             }, notice)));
-            Page.Children.Add(Button("Проверить папки и продолжить →", () => SaveRender(() =>
+            Page.Children.Add(Primary("Проверить и продолжить →", () => SaveRender(() =>
             {
-                var newlySelected = new Preparation(game.Text, docs.Text, store);
-                state.AcceptPaths(newlySelected);
-                gamePath = newlySelected.Game; documentsPath = newlySelected.Documents;
+                var selected = new Preparation(game.Text, docs.Text, store);
+                state.AcceptPaths(selected); gamePath = selected.Game; documentsPath = selected.Documents;
             })));
         }
         else if (prep != null)
         {
             gamePath = prep.Game; documentsPath = prep.Documents;
-            Page.Children.Add(Text("Папки проверены. Изменение путей сбросит следующие отметки."));
-            Page.Children.Add(Button("Изменить папки", () => SaveRender(state.OpenPaths), "Link"));
-            var actions = new WrapPanel { Margin = new Thickness(0, 4, 0, 8) };
-            actions.Children.Add(Button("← Назад", () => SaveRender(state.Back)));
-            actions.Children.Add(Button(state.Index == 7 ? "Закончить без ручной проверки" : "Пропустить шаг →", () => SaveRender(() => state.Advance(WizardCompletion.Skipped))));
+            var actions = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
+            actions.Children.Add(Button("← Назад", () => SaveRender(state.BackPage)));
+            actions.Children.Add(Button("Изменить папки", () => SaveRender(state.OpenPaths), "Link"));
+            actions.Children.Add(Button("FAQ", ShowPreparationFaq, "Link"));
             Page.Children.Add(actions);
-            Page.Children.Add(notice);
-            switch (state.Index)
+            var reminders = SetupWizardPreferences.Read(Path.Combine(store, "setup-preferences.txt"));
+            var suggested = currentPage switch { 1 => new[] { "dlc", "bonus", "tale" }, 2 => new[] { "base-ru", "dlc-ru" }, 3 => new[] { "fixes" }, _ => Array.Empty<string>() };
+            var chosen = SetupWizard.Steps.Where(s => suggested.Contains(s.Id) && reminders.Contains(s.Id)).Select(s => s.Title).ToArray();
+            if (chosen.Length > 0) Page.Children.Add(Text("Отмечено в Setup: " + string.Join(", ", chosen)));
+            switch (currentPage)
             {
                 case 1:
-                    Page.Children.Add(Text("Для чего: восстановление регистрации уже принадлежащих вам дополнений Ultimate Edition. Сначала проверьте целостность файлов Steam; не используйте чужие ключи или замену файлов лицензии."));
-                    ToolCard(prep, GameTool.DlcRegistration, "1. Обновить список дополнений", notice);
-                    ToolCard(prep, GameTool.DlcService, "2. Установить службу DLC", notice);
-                    Page.Children.Add(Button("Официальная справка EA о дополнениях ↗", () => External("https://help.ea.com/en/articles/orders-and-rewards/dlc-for-classic-games/"), "Link"));
+                    Page.Children.Add(Text("Восстановите купленные DLC и добавьте нужные бонусные приключения."));
+                    var tools = new Expander { Header = "Восстановить купленные DLC (Steam)", Margin = new Thickness(0, 8, 0, 8) };
+                    var toolPanel = new StackPanel(); tools.Content = toolPanel; Page.Children.Add(tools);
+                    ToolCard(prep, GameTool.DlcRegistration, "1. Обновить список DLC", notice, toolPanel);
+                    ToolCard(prep, GameTool.DlcService, "2. Установить службу DLC", notice, toolPanel);
+                    PreparedDazipPanel(prep, "promo-dlc", "Бонусные дополнения", "Предметы и небольшие дополнения.");
+                    PreparedDazipPanel(prep, "tale-orzammar", "A Tale of Orzammar", "Отдельное приключение; необязательно.");
                     break;
                 case 2:
-                    Page.Children.Add(Text("Для чего: официальные бонусы, предметы и небольшие дополнения из выбранных вами легальных локальных DAZIP. Файлы издателя не встроены в программу."));
-                    DazipCachePanel(prep, "promo-dlc");
-                    LocalDazipSelection(notice);
-                    DazipInstructions(prep, notice);
+                    Page.Children.Add(Text("Выберите, что перевести на русский. Английскую озвучку можно оставить."));
+                    PreparedRussianPanel(prep);
                     break;
                 case 3:
-                    Page.Children.Add(Text("Для чего: русский текст и озвучка основной игры. Если ваша версия уже содержит нужный язык, ничего копировать не требуется. Наличие папки не доказывает полноту перевода."));
-                    ShowWizardComponents(prep, "localisation-base");
-                    BaseRuPanel(prep);
+                    Page.Children.Add(Text("Необязательно: исправьте ошибки и улучшите удобство игры."));
+                    CompactLaaPanel(prep);
+                    Page.Children.Add(Text("Исправления (выберите один набор)", "Subheading"));
+                    var fix = new ComboBox { ItemsSource = new[] { "Не устанавливать", "Patch FixRuDAO", "Patch FixMultiDAO" }, SelectedIndex = 0, Foreground = SystemColors.ControlTextBrush, ItemTemplate = (DataTemplate)FindResource("ChoiceText"), Margin = new Thickness(0, 5, 0, 5) };
+                    var fixPanel = new StackPanel(); Page.Children.Add(fix); Page.Children.Add(fixPanel);
+                    fix.SelectionChanged += (_, _) =>
+                    {
+                        fixPanel.Children.Clear();
+                        if (fix.SelectedIndex == 1) { fixPanel.Children.Add(Text("Исправления для русской версии. Установите по инструкции автора.")); fixPanel.Children.Add(Button("Открыть Nexus ↗", () => External("https://www.nexusmods.com/dragonage/mods/5061"), "Link")); }
+                        else if (fix.SelectedIndex == 2) MultiInstallPanel(prep, fixPanel);
+                    };
+                    Page.Children.Add(Text("FtG UI · удобный интерфейс", "Subheading"));
+                    Page.Children.Add(Text("Масштаб интерфейса для современных экранов; устанавливается отдельно по инструкции автора."));
+                    Page.Children.Add(Button("Открыть FtG UI на Nexus ↗", () => External("https://www.nexusmods.com/dragonage/mods/73"), "Link"));
                     break;
                 case 4:
-                    Page.Children.Add(Text("Для чего: русские тексты отдельных DLC. Перевод текста не гарантирует русскую озвучку DLC. Пользуйтесь только локальными файлами, на которые у вас есть права."));
-                    ShowWizardComponents(prep, "localisation-dlc");
-                    DazipCachePanel(prep, "ru-dlc");
-                    LocalDazipSelection(notice);
-                    DazipInstructions(prep, notice);
-                    break;
-                case 5:
-                    Page.Children.Add(Text("Необязательное отдельное приключение A Tale of Orzammar. Можно пропустить, если оно не требуется. Официальное наличие/работоспособность проверяется в игре."));
-                    ShowWizardComponents(prep, "tale");
-                    DazipCachePanel(prep, "tale-orzammar");
-                    LocalDazipSelection(notice);
-                    DazipInstructions(prep, notice);
-                    break;
-                case 6:
-                    Page.Children.Add(Text("Рекомендуемый порядок: сначала восстановите DLC и нужные языковые файлы; затем выберите один набор исправлений, после него — интерфейс и только при необходимости LAA. FixRuDAO и MultiDAO не совмещайте."));
-                    ShowWizardComponents(prep, "fix-ru", "fix-multi", "ftg", "laa");
-                    LaaPanel(prep);
-                    Page.Children.Add(Text("MultiDAO ниже — проверенный профиль исправлений. Для FixRuDAO и FtG следуйте оригинальным инструкциям автора; не совмещайте альтернативные исправления."));
-                    MultiInstallPanel(prep, Page);
-                    break;
-                case 7:
-                    Page.Children.Add(Text("Выберите только языки, которые действительно установлены. Сначала просмотрите план, затем самостоятельно подтвердите изменение INI. Игра и настройки должны быть закрыты."));
-                    if (File.Exists(prep.Ini)) SettingsPlan(prep, Page, Render);
-                    else Page.Children.Add(Text("DragonAge.ini ещё не найден. Запустите игру самостоятельно один раз и закройте её."));
-                    Page.Children.Add(Text("Итоговая проверка", "Subheading"));
-                    TryStep(() => Page.Children.Add(Text(string.Join("\n", prep.Diagnostics()))), notice);
-                    Page.Children.Add(Text("Проверьте доступность купленных DLC, нужный язык, интерфейс и запуск самостоятельно. Отметки мастера не доказывают, что всё установлено."));
+                    Page.Children.Add(Text(state.Finished ? "Мастер завершён." : "Подготовка почти завершена.", "Subheading"));
+                    Page.Children.Add(Text("Запустите игру самостоятельно и проверьте язык и доступность купленных DLC."));
+                    var ini = new Expander { Header = "Язык в настройках игры и вступительные ролики", Margin = new Thickness(0, 8, 0, 8) };
+                    var settings = new StackPanel(); ini.Content = settings; Page.Children.Add(ini);
+                    ini.Expanded += (_, _) => { if (settings.Children.Count == 0) { if (File.Exists(prep.Ini)) SettingsPlan(prep, settings, Render); else settings.Children.Add(Text("Настройки ещё не созданы. Запустите игру один раз и закройте её.")); } };
                     break;
             }
-            var diagnostics = new Expander { Header = "Свежие локальные признаки · не проверка работы игры", Margin = new Thickness(0, 8, 0, 8) };
-            TryStep(() => diagnostics.Content = Text(string.Join("\n", prep.Diagnostics())), notice);
+            if (currentPage != 4 || !state.Finished)
+            {
+                Page.Children.Add(currentPage == 4 ? Primary("Завершить", () => SaveRender(() => state.AdvancePage(WizardCompletion.Manual))) : Button("Далее →", () => SaveRender(() => state.AdvancePage(WizardCompletion.Manual))));
+                if (currentPage != 4) Page.Children.Add(Button("Пропустить этот этап", () => SaveRender(() => state.AdvancePage(WizardCompletion.Skipped)), "Link"));
+            }
+            var diagnostics = new Expander { Header = "Диагностика (дополнительные сведения)", Margin = new Thickness(0, 8, 0, 8) };
+            diagnostics.Expanded += (_, _) => { if (diagnostics.Content == null) TryStep(() => diagnostics.Content = Text(string.Join("\n", prep.Diagnostics())), notice); };
             Page.Children.Add(diagnostics);
-            Page.Children.Add(Button("Перепроверить текущий шаг", () => { state.Retry(); SaveRender(() => { }); }));
-            var done = Button(state.Index == 7 ? "Завершить · подтверждено вручную" : "Продолжить · подтверждено вручную →",
-                () => SaveRender(() => state.Advance(WizardCompletion.Manual)));
-            done.SetResourceReference(BackgroundProperty, "Wine");
-            Page.Children.Add(done);
-            if (state.Finished) Page.Children.Add(Text("Мастер завершён. Можно вернуться к любому предыдущему шагу; сохранённые отметки не заменяют новую проверку.", "Subheading"));
         }
-        if (!Page.Children.Contains(notice)) Page.Children.Add(notice);
-        Page.Children.Add(Button("Расширенная диагностика и настройки", () => { advancedPreparation = true; Render(); }, "Link"));
-        Page.Children.Add(Text("Порядок адаптирован из руководства Steam: foreveralone(уже нет), GavaecV, medfak1c. Руководство помечено Steam как удалённое/несовместимое; используем собственные инструкции, без копирования изображений или файлов."));
-        Page.Children.Add(Button("Историческое руководство Steam ↗", () => External("https://steamcommunity.com/sharedfiles/filedetails/?id=3306364602"), "Link"));
+        Page.Children.Add(notice);
+        if (currentPage == 0) Page.Children.Add(Button("FAQ · безопасность и источники", ShowPreparationFaq, "Link"));
+        Page.Children.Add(Button("Расширенные настройки и диагностика", () => { advancedPreparation = true; Render(); }, "Link"));
     }
 
-    private static string CompletionLabel(WizardCompletion completion) => completion switch
+    private Button Primary(string label, Action action)
     {
-        WizardCompletion.Manual => "отметка пользователя",
-        WizardCompletion.Skipped => "пропущен",
-        _ => "не завершён"
-    };
-
-    private void ShowWizardComponents(Preparation prep, params string[] ids)
-    {
-        foreach (var item in prep.ComponentCatalog().Where(item => ids.Contains(item.Component.Id)))
-        {
-            Page.Children.Add(Text(item.Component.Title, "Subheading"));
-            Page.Children.Add(Text(item.Evidence + "\n" + item.Component.Note + "\n" + item.Component.Rights));
-            Page.Children.Add(Button("Источник / инструкция ↗", () => External(item.Component.SourceUrl), "Link"));
-        }
+        var button = Button(label, action); button.SetResourceReference(BackgroundProperty, "Wine"); return button;
     }
 
-    private void ToolCard(Preparation prep, GameTool tool, string title, TextBlock notice)
+    private void ShowPreparationFaq()
     {
-        Page.Children.Add(Text(title, "Subheading"));
+        var panel = new StackPanel { Margin = new Thickness(20) };
+        void Entry(string title, string body) { panel.Children.Add(Text(title, "Subheading")); panel.Children.Add(Text(body)); }
+        Entry("Где взять пакеты?", "В публичный установщик не включены чужие игровые файлы. Используйте законно полученные файлы в папке Packages рядом с программой или выберите локальную папку Packages. Исходный RAR для подготовленных наборов не требуется. Хеши сверяют известный набор, но не подтверждают авторство или права на распространение.");
+        Entry("Что проверяет мастер?", "Размеры и SHA-256, безопасные пути, отсутствие конфликтов и запущенной игры или лаунчера. Перед изменениями вы подтверждаете краткий план. Журналы и резервные копии доступны в расширенных разделах. Проверка не гарантирует работу игры и доступность DLC; отметки этапов — только ваш прогресс.");
+        Entry("DAZIP и DLC", "Проверенные файлы копируются только в локальный кэш. В DAUpdater выберите их и установите вручную. Не переносите все AddIns и не удаляйте модули. Для восстановления купленных DLC используйте только официальные утилиты своей установки Steam; при сомнениях проверьте целостность файлов.");
+        Entry("4GB", "Меняется только флаг LAA поддерживаемого локального DaOrigins.exe с безопасной резервной копией. Это не изменение DRM. Подписанные или несовместимые файлы блокируются. 4GB не гарантирует отсутствие сбоев.");
+        panel.Children.Add(Button("Официальная справка NTCore ↗", () => External("https://ntcore.com/software/4gb-patch/"), "Link"));
+        panel.Children.Add(Button("Официальная справка EA ↗", () => External("https://help.ea.com/en/articles/orders-and-rewards/dlc-for-classic-games/"), "Link"));
+        Entry("Благодарность", "Порядок адаптирован из руководства Steam: foreveralone(уже нет), GavaecV, medfak1c. Руководство помечено Steam как удалённое/несовместимое. Использованы собственные инструкции, без копирования изображений или файлов.");
+        panel.Children.Add(Button("Историческое руководство Steam ↗", () => External("https://steamcommunity.com/sharedfiles/filedetails/?id=3306364602"), "Link"));
+        var dialog = new Window { Owner = this, Title = "DAO Guide · FAQ", Width = 620, Height = 600, WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = (System.Windows.Media.Brush)FindResource("Smoke"), Foreground = (System.Windows.Media.Brush)FindResource("Ink"), Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, ShowInTaskbar = false };
+        panel.Children.Add(Button("Закрыть", dialog.Close)); dialog.ShowDialog();
+    }
+    private void ToolCard(Preparation prep, GameTool tool, string title, TextBlock notice, Panel panel)
+    {
+        panel.Children.Add(Text(title, "Subheading"));
         var runner = new PreparationToolRunner(prep);
         TryStep(() =>
         {
             var local = runner.PathFor(tool);
-            Page.Children.Add(Text(local));
-            if (!File.Exists(local)) { Page.Children.Add(Text("Не найден. Проверьте целостность установки Steam.")); return; }
-            Page.Children.Add(Text("Обнаружен локальный файл; подлинность не доказана. Запускайте только после самостоятельной проверки Steam. Старые утилиты могут быть без цифровой подписи."));
-            Page.Children.Add(Button("Открыть " + Path.GetFileName(local), () => TryStep(() =>
+            if (!File.Exists(local)) { panel.Children.Add(Text("Не найден. Проверьте целостность установки Steam.")); return; }
+            panel.Children.Add(Button("Открыть " + Path.GetFileName(local), () => TryStep(() =>
             {
                 if (!Confirm("Запустить именно эту утилиту игры?", local,
                     "Она может изменить регистрацию DLC или служебные файлы. Запуск без параметров и без повышения прав; подтвердите только после проверки источника.")) return;
-                if (runner.Run(tool, true)) notice.Text = "Утилита запущена. Завершите её работу, затем нажмите «Перепроверить текущий шаг».";
+                if (runner.Run(tool, true)) notice.Text = "Утилита открыта. Завершите её работу перед продолжением.";
             }, notice)));
-            Page.Children.Add(Button("Показать файл в Проводнике", () => TryStep(() =>
+            panel.Children.Add(Button("Показать файл в Проводнике", () => TryStep(() =>
             {
                 var current = runner.PathFor(tool);
                 if (!File.Exists(current)) throw new IOException("Файл больше не найден.");
@@ -196,52 +174,5 @@ public partial class MainWindow
                 Process.Start(info);
             }, notice), "Link"));
         }, notice);
-    }
-    private void LocalDazipSelection(TextBlock notice)
-    {
-        var selection = Text("Файлы не выбраны.");
-        Page.Children.Add(Button("Выбрать локальные DAZIP", () => TryStep(() =>
-        {
-            var dialog = new OpenFileDialog { Filter = "DAZIP (*.dazip)|*.dazip", CheckFileExists = true, Multiselect = true };
-            if (dialog.ShowDialog(this) != true) return;
-            var files = dialog.FileNames.Select(p => Preparation.SafePath(p)).ToArray();
-            if (files.Length > 30 || files.Any(p => !Path.GetExtension(p).Equals(".dazip", StringComparison.OrdinalIgnoreCase)))
-                throw new InvalidDataException("Выберите не более 30 локальных DAZIP.");
-            selection.Text = "Выбрано для ручного шага, происхождение и содержимое ещё не подтверждены:\n"
-                + string.Join("\n", files.Select(p => Path.GetFileName(p) + " · " + new FileInfo(p).Length + " байт"));
-            notice.Text = "Файлы не перемещены. Выберите их самостоятельно в DAUpdater.";
-        }, notice)));
-        Page.Children.Add(selection);
-    }
-
-    private void LocalFolderSelection(string label, TextBlock notice)
-    {
-        var input = FolderField(label, "");
-        Page.Children.Add(Button("Проверить выбранную папку (без копирования)", () => TryStep(() =>
-        {
-            if (!Directory.Exists(Preparation.SafePath(input.Text))) throw new IOException("Папка не найдена.");
-            notice.Text = "Папка существует. Содержимое и источник пока не подтверждены; файлы не копировались.";
-        }, notice)));
-    }
-
-    private void DazipInstructions(Preparation prep, TextBlock notice)
-    {
-        Page.Children.Add(Text("DAUpdater: порядок действий", "Subheading"));
-        // Original schematic, not copied screenshots and not a simulation of DAUpdater's real UI.
-        string[] instructions = ["Закройте игру.", "Откройте DAUpdater из выбранной папки игры.",
-            "В DAUpdater выберите свои проверенные DAZIP и нужные позиции.",
-            "Установите вручную в утилите. Не перемещайте всю папку AddIns и не удаляйте модули.",
-            "Закройте DAUpdater и перепроверьте признаки. Проверьте доступность в игре."];
-        for (int i = 0; i < instructions.Length; i++)
-        {
-            var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
-            var number = new Border { Width = 36, Height = 36, CornerRadius = new CornerRadius(18),
-                Background = (System.Windows.Media.Brush)FindResource("Wine"), Margin = new Thickness(0, 0, 10, 0),
-                Child = new TextBlock { Text = (i + 1).ToString(), FontSize = 17, TextAlignment = TextAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center, Foreground = (System.Windows.Media.Brush)FindResource("Gold") } };
-            DockPanel.SetDock(number, Dock.Left);
-            row.Children.Add(number); row.Children.Add(Text(instructions[i])); Page.Children.Add(row);
-        }
-        ToolCard(prep, GameTool.Daupdater, "DAUpdater · ручной выбор пакетов", notice);
     }
 }

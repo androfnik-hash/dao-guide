@@ -7,40 +7,6 @@ namespace DaoGuide;
 
 public partial class MainWindow
 {
-    // Panel-local fields: a changed input invalidates the displayed plan, and a new preview is required.
-    private TextBox WizardSourceField(Panel panel, string label, bool folder)
-    {
-        panel.Children.Add(Text(label));
-        var input = new TextBox
-        {
-            FontSize = 16, Padding = new Thickness(8),
-            Background = (System.Windows.Media.Brush)FindResource("Slate"),
-            Foreground = (System.Windows.Media.Brush)FindResource("Ink"),
-            CaretBrush = (System.Windows.Media.Brush)FindResource("Ink"),
-            BorderBrush = (System.Windows.Media.Brush)FindResource("Bronze")
-        };
-        System.Windows.Automation.AutomationProperties.SetName(input, label);
-        var row = new DockPanel();
-        var pick = Button(folder ? "Выбрать папку" : "Выбрать архив", () =>
-        {
-            if (folder)
-            {
-                var dialog = new OpenFolderDialog { Title = label };
-                if (dialog.ShowDialog(this) == true) input.Text = dialog.FolderName;
-            }
-            else
-            {
-                var dialog = new OpenFileDialog { Filter = "Локальные архивы (*.rar;*.zip;*.7z)|*.rar;*.zip;*.7z|Все файлы|*.*", CheckFileExists = true, Multiselect = false };
-                if (dialog.ShowDialog(this) == true) input.Text = dialog.FileName;
-            }
-        });
-        DockPanel.SetDock(pick, Dock.Right);
-        row.Children.Add(pick);
-        row.Children.Add(input);
-        panel.Children.Add(row);
-        return input;
-    }
-
     private void WizardOperation<T>(string title, Func<CancellationToken,T> work, Action<T> show, TextBlock result, bool cancelable)
     {
         using var cancellation = new CancellationTokenSource();
@@ -64,7 +30,8 @@ public partial class MainWindow
             Content = panel, Background = (System.Windows.Media.Brush)FindResource("Smoke"),
             Foreground = (System.Windows.Media.Brush)FindResource("Ink"), ShowInTaskbar = false
         };
-        bool finished = false;
+        bool finished = false, succeeded = false;
+        T? completed = default;
         dialog.Closing += (_, e) =>
         {
             if (finished) return;
@@ -76,134 +43,14 @@ public partial class MainWindow
             try
             {
                 var value = await Task.Run(() => work(cancellation.Token));
-                show(value);
+                completed = value; succeeded = true;
             }
             catch (OperationCanceledException) { result.Text = "Остановка операции запрошена. Перед продолжением проверьте состояние/журнал."; }
             catch (Exception ex) { result.Text = "Операция не подтверждена: " + ex.Message; }
             finally { finished = true; dialog.Close(); }
         };
         dialog.ShowDialog();
-    }
-
-    private void DazipCachePanel(Preparation prep, string id)
-    {
-        var profile = DazipProfiles.All.Single(p => p.Id == id);
-        Page.Children.Add(Text("Проверка локального пакета · " + profile.Title, "Subheading"));
-        Page.Children.Add(Text("Нужен собственный исходный архив: " + profile.ArchiveName
-            + ". Распакуйте его самостоятельно в отдельную папку, не в игру; выберите плоскую папку с ожидаемыми DAZIP. Мастер сверяет точный архив и ожидаемые DAZIP. Совпадение хешей подтверждает только идентичность известному набору, не подлинность издателя или право на использование."));
-        var archive = WizardSourceField(Page, "Исходный архив DAZIP", false);
-        var extracted = WizardSourceField(Page, "Распакованная папка с DAZIP", true);
-        var status = Text("Проверка ещё не выполнена.");
-        var plan = new StackPanel();
-        var service = new DazipCacheService(prep);
-        void Clear() { plan.Children.Clear(); status.Text = "Выбор изменён. Нужна новая проверка."; }
-        archive.TextChanged += (_, _) => Clear();
-        extracted.TextChanged += (_, _) => Clear();
-        Page.Children.Add(Button("Проверить DAZIP без записи", () =>
-        {
-            Clear();
-            var a = archive.Text; var f = extracted.Text;
-            WizardOperation("Проверка DAZIP", _ => service.Preview(id, a, f), preview =>
-            {
-                status.Text = preview.Message;
-                plan.Children.Clear();
-                if (preview.State is not (DazipCacheState.Ready or DazipCacheState.AlreadyCached) || preview.Target == null) return;
-                plan.Children.Add(Text("Только локальный кэш DAO Guide: " + preview.Target));
-                plan.Children.Add(Text("Ожидаемые файлы: " + profile.Files.Count + ". Установка в игру этим шагом не выполняется."));
-                foreach (var item in profile.Files) plan.Children.Add(Text(item.Name + " · " + item.Bytes + " байт"));
-                if (preview.State == DazipCacheState.AlreadyCached) return;
-                plan.Children.Add(Button("Сохранить проверенные DAZIP в локальный кэш", () =>
-                {
-                    if (!Confirm("Скопировать только проверенные DAZIP в локальный кэш?", preview.Target, "Игра и документы не меняются. DAUpdater не запускается.")) return;
-                    plan.Children.Clear();
-                    WizardOperation("Подготовка локальных DAZIP", _ => service.Cache(id, a, f, true), outcome =>
-                    {
-                        status.Text = outcome.Message;
-                        if (outcome.State is DazipCacheState.Cached or DazipCacheState.AlreadyCached)
-                            plan.Children.Add(Text("Папка подготовленных DAZIP: " + outcome.Target
-                                + ". Откройте её самостоятельно в DAUpdater и выберите нужные файлы. Кэш не означает установку."));
-                    }, status, false);
-                }));
-            }, status, false);
-        }));
-        Page.Children.Add(status);
-        Page.Children.Add(plan);
-    }
-
-
-    private void BaseRuPanel(Preparation prep)
-    {
-        Page.Children.Add(Text("Русский язык · изученный локальный образец", "Subheading"));
-        Page.Children.Add(Text("Используется только совпадающий с изученным набором оригинальный локальный архив и его распакованная папка. Файлы издателя не встроены. Хеши идентифицируют изученный пользователем образец; подлинность издателя, происхождение и права на распространение не подтверждены. Используйте только свой законно полученный локальный источник. Точный архив и все 3295 исходных файлов проверяются по SHA-256, включая 5 документов (они не устанавливаются). Выберите папку распаковки с addins, modules, packages, docs. Именованные потоки в распакованных файлах блокируются; стандартный Mark-of-the-Web исходного архива не удаляется. Существующие отличающиеся файлы не перезаписываются. Выберите нужные категории; не отмечайте лишнее."));
-        var archive = WizardSourceField(Page, "Исходный RAR русского языка", false);
-        var folder = WizardSourceField(Page, "Распакованная папка русского языка", true);
-        var text = new CheckBox { Content = "Текст", IsChecked = true };
-        var voice = new CheckBox { Content = "Озвучка", IsChecked = true };
-        var video = new CheckBox { Content = "Локализованные ролики/сцены", IsChecked = true };
-        Page.Children.Add(text); Page.Children.Add(voice); Page.Children.Add(video);
-        var status = Text("План ещё не построен.");
-        var planPanel = new StackPanel();
-        var engine = new BaseRuTransaction(prep);
-        var transaction = new ComboBox { IsEditable = true, FontSize = 16, Padding = new Thickness(6), Margin = new Thickness(0, 6, 0, 6) };
-        void Clear() { planPanel.Children.Clear(); status.Text = "Выбор изменён. Нужен новый план."; }
-        archive.TextChanged += (_, _) => Clear(); folder.TextChanged += (_, _) => Clear();
-        foreach (var check in new[] { text, voice, video }) { check.Checked += (_, _) => Clear(); check.Unchecked += (_, _) => Clear(); }
-        Page.Children.Add(Button("Проверить русский пакет и построить план", () =>
-        {
-            Clear();
-            var a = archive.Text; var f = folder.Text;
-            var selection = new BaseRuSelection(text.IsChecked == true, voice.IsChecked == true, video.IsChecked == true);
-            WizardOperation("Проверка русского пакета", token => engine.Preview(a, f, selection, token), preview =>
-            {
-                status.Text = preview.Message;
-                planPanel.Children.Add(Text($"Новых файлов: {preview.NewFiles}; совпадающих: {preview.IdenticalFiles}; новых байтов: {preview.NewBytes}."));
-                planPanel.Children.Add(Text("Отдельных операций: " + preview.Operations + ". План привязан к текущим путям и состоянию назначения."));
-                if (preview.State != PackageResult.Prepared) return;
-                var lawful = new CheckBox { Content = Text("Подтверждаю, что имею законное право использовать выбранный локальный пакет."), IsChecked = false };
-                planPanel.Children.Add(lawful);
-                var apply = Button("Применить только этот проверенный план", () =>
-                {
-                    if (lawful.IsChecked != true) return;
-                    if (!Confirm("Установить только выбранные локальные файлы?", prep.Game,
-                        $"Новых файлов: {preview.NewFiles}; совпадающих: {preview.IdenticalFiles}; новых байтов: {preview.NewBytes}. Отличающиеся файлы не заменяются. Игра должна быть закрыта.")) return;
-                    planPanel.Children.Clear();
-                    WizardOperation("Подготовка и установка русского пакета",
-                        token => engine.Apply(a, f, selection, token, preview), ShowOutcome, status, true);
-                });
-                apply.IsEnabled = false;
-                lawful.Checked += (_, _) => apply.IsEnabled = true;
-                lawful.Unchecked += (_, _) => apply.IsEnabled = false;
-                planPanel.Children.Add(apply);
-            }, status, true);
-        }));
-        Page.Children.Add(status); Page.Children.Add(planPanel);
-        Page.Children.Add(Text("Журнал установки русского пакета", "Subheading"));
-        System.Windows.Automation.AutomationProperties.SetName(transaction, "ID транзакции русского пакета");
-        TryStep(() => transaction.ItemsSource = engine.ListTransactions(), status);
-        Page.Children.Add(transaction);
-        void ShowOutcome(BaseRuOutcome outcome)
-        {
-            status.Text = $"{LocalState(outcome.State)}: {outcome.Message}\nID: {outcome.Id}\nОжидает: {outcome.Pending}; зафиксировано: {outcome.Committed}; откатано: {outcome.RolledBack}.";
-            if (!string.IsNullOrEmpty(outcome.Id)) transaction.Text = outcome.Id;
-            TryStep(() => transaction.ItemsSource = engine.ListTransactions(), status);
-        }
-        Page.Children.Add(Button("Проверить запись журнала", () =>
-        {
-            string key = transaction.Text;
-            WizardOperation("Проверка журнала", _ => engine.Inspect(key), ShowOutcome, status, false);
-        }));
-        Page.Children.Add(Button("Продолжить прерванную транзакцию", () =>
-        {
-            string key = transaction.Text;
-            if (!Confirm("Продолжить только выбранную транзакцию?", prep.Game, key)) return;
-            WizardOperation("Восстановление операции", _ => engine.Resume(key), ShowOutcome, status, false);
-        }));
-        Page.Children.Add(Button("Откатить выбранную транзакцию", () =>
-        {
-            string key = transaction.Text;
-            if (!Confirm("Откатить только проверенные установленные файлы?", prep.Game, key + "\nИзменённые и конфликтующие файлы не удаляются.")) return;
-            WizardOperation("Откат русского пакета", _ => engine.Rollback(key), ShowOutcome, status, false);
-        }));
+        if (succeeded) try { show(completed!); } catch (Exception ex) { result.Text = "Требуется действие: " + ex.Message; }
     }
 
     private static string LocalState(PackageResult result) => result switch
@@ -281,14 +128,10 @@ public partial class MainWindow
         return true;
     }
 
-    private void LaaPanel(Preparation prep)
+    private void LaaRecoveryPanel(Preparation prep, Panel panel)
     {
-        Page.Children.Add(Text("4GB / Large Address Aware", "Subheading"));
-        Page.Children.Add(Text("Устанавливается только флаг LAA в заголовке совместимого локального DAOrigins.exe. Это не подмена игры, не изменение DRM и не обещание устранить все сбои. Подписанные/неподдерживаемые файлы и неопределённые подписи блокируются. Если флаг уже есть, ничего не нужно менять."));
-        Page.Children.Add(Button("Официальная справка NTCore ↗", () => External("https://ntcore.com/software/4gb-patch/"), "Link"));
         var patch = new LaaPatch(prep);
-        var status = Text("План 4GB ещё не проверен.");
-        var planPanel = new StackPanel();
+        var status = Text("");
         var history = new StackPanel();
         var recovery = new StackPanel();
         var id = new TextBox { FontSize = 16, Padding = new Thickness(8),
@@ -301,26 +144,8 @@ public partial class MainWindow
             recovery.Children.Clear(); history.Children.Clear();
             if (outcome.Id != null) id.Text = outcome.Id;
         }
-        Page.Children.Add(Button("Проверить флаг и план 4GB", () =>
-        {
-            planPanel.Children.Clear();
-            WizardOperation("Проверка 4GB", _ => patch.Preview(), plan =>
-            {
-                string summary = $"Путь: {plan.Path}\nРазмер: {plan.Bytes}\nSHA-256 до: {plan.OriginalSha256}\nSHA-256 после: {plan.PatchedSha256}";
-                status.Text = plan.AlreadyEnabled ? "Флаг LAA уже включён. Изменения не нужны." : summary;
-                if (plan.AlreadyEnabled) return;
-                planPanel.Children.Add(Button("Применить только флаг LAA", () =>
-                {
-                    if (!Confirm("Установить флаг LAA с резервной копией?", plan.Path, summary)) return;
-                    planPanel.Children.Clear();
-                    WizardOperation("Установка LAA", _ => patch.Apply(plan), ShowOutcome, status, false);
-                }));
-            }, status, false);
-        }));
-        Page.Children.Add(status);
-        Page.Children.Add(planPanel);
-        Page.Children.Add(Text("Журнал и восстановление 4GB", "Subheading"));
-        Page.Children.Add(Button("Показать транзакции 4GB", () =>
+        panel.Children.Add(Text("Журнал и восстановление 4GB", "Subheading"));
+        panel.Children.Add(Button("Показать транзакции 4GB", () =>
         {
             history.Children.Clear(); recovery.Children.Clear();
             WizardOperation("Чтение журнала 4GB", _ => patch.List(), items =>
@@ -330,8 +155,8 @@ public partial class MainWindow
                     history.Children.Add(Button(item.Id + " · " + LocalState(item.State), () => id.Text = item.Id, "Link"));
             }, status, false);
         }));
-        Page.Children.Add(history); Page.Children.Add(Text("ID транзакции 4GB")); Page.Children.Add(id);
-        Page.Children.Add(Button("Проверить восстановление 4GB", () =>
+        panel.Children.Add(history); panel.Children.Add(Text("ID транзакции 4GB")); panel.Children.Add(id);
+        panel.Children.Add(Button("Проверить восстановление 4GB", () =>
         {
             string key = id.Text;
             recovery.Children.Clear();
@@ -347,6 +172,6 @@ public partial class MainWindow
                 }));
             }, status, false);
         }));
-        Page.Children.Add(recovery);
+        panel.Children.Add(recovery); panel.Children.Add(status);
     }
 }
