@@ -13,7 +13,7 @@ namespace DaoGuide;
 // Reference utility: https://ntcore.com/software/4gb-patch/ (not downloaded or bundled).
 internal sealed record LaaPlan(string Path, long Bytes, string OriginalSha256, string PatchedSha256, bool AlreadyEnabled, PackageFileSafety.Identity? FileIdentity = null);
 
-internal enum LaaCheckpoint { BeforeApplyReplace, BetweenApplyMoves, AfterApplyReplace, BeforeRollbackReplace, BetweenRollbackMoves, AfterRollbackReplace }
+internal enum LaaCheckpoint { BeforeApplyReplace, BetweenApplyMoves, AfterApplyReplace, BeforeRollbackReplace, BetweenRollbackMoves, AfterRollbackReplace, BeforeCancelMove }
 internal sealed record LaaRecovery(string Id, PackageResult State, string Message, string BackupPath, bool CanRollback);
 
 internal sealed class LaaPatch(Preparation prep)
@@ -388,7 +388,8 @@ internal sealed class LaaPatch(Preparation prep)
                     CheckReady();
                     pins.Verify(); historyPins.Verify();
                     ValidateLayout(stageRoot);
-                    MoveFileNoOverwrite(old, target, PackageFileSafety.Evidence(old, false),
+                    fault?.Invoke(LaaCheckpoint.BeforeCancelMove);
+                    MoveFileNoOverwrite(old, target, record.Original,
                         record.Plan.Bytes, record.Plan.OriginalSha256, record.OriginalSecurity!);
                     if (!MovedMatches(target, record.Original, record.Plan.Bytes, record.Plan.OriginalSha256, record.OriginalSecurity!)
                         || !IsAbsent(old))

@@ -346,6 +346,34 @@ static class LaaPatchTests
             "LAA competing target preserved, no overwrite or rollback");
         check(File.ReadAllBytes(Path.Combine(raceRoot, ".DaoGuide-LAA-" + raceResult.Id, "displaced.bin")).SequenceEqual(original),
             "LAA displaced original retained after target conflict");
+        string cancelRoot = Path.Combine(root, "cancel-race"), cancelGame = Path.Combine(cancelRoot, "game"),
+            cancelDocs = Path.Combine(cancelRoot, "BioWare", "Dragon Age"), cancelStore = Path.Combine(cancelRoot, "store"),
+            cancelExe = Path.Combine(cancelGame, "bin_ship", "DAOrigins.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(cancelExe)!);
+        Directory.CreateDirectory(Path.Combine(cancelGame, "packages", "core"));
+        Directory.CreateDirectory(cancelDocs);
+        File.WriteAllBytes(cancelExe, original);
+        var cancelPrep = new Preparation(cancelGame, cancelDocs, cancelStore, () => false);
+        var cancelInterrupted = LaaPatch.ForTests(cancelPrep, checkpoint =>
+        {
+            if (checkpoint == LaaCheckpoint.BetweenApplyMoves) throw new IOException("Synthetic interruption");
+        });
+        var cancelResult = cancelInterrupted.Apply(cancelInterrupted.Preview());
+        check(cancelResult.State == PackageResult.NeedsRecovery && cancelResult.Id != null && !File.Exists(cancelExe),
+            "LAA cancel race fixture authentic missing target");
+        var cancelRecovery = Preparation.ForLaaRecovery(cancelGame, cancelDocs, cancelStore, () => false);
+        string displacedOld = Path.Combine(cancelRoot, ".DaoGuide-LAA-" + cancelResult.Id, "displaced.bin"),
+            heldOriginal = displacedOld + ".held";
+        var substitute = LaaPatch.ForTests(cancelRecovery, checkpoint =>
+        {
+            if (checkpoint != LaaCheckpoint.BeforeCancelMove) return;
+            File.Move(displacedOld, heldOriginal);
+            File.Copy(heldOriginal, displacedOld);
+        });
+        var cancelBlocked = substitute.Rollback(cancelResult.Id!);
+        check(cancelBlocked.State == PackageResult.NeedsRecovery && !File.Exists(cancelExe)
+            && File.ReadAllBytes(heldOriginal).SequenceEqual(original) && File.ReadAllBytes(displacedOld).SequenceEqual(original),
+            "LAA substituted same-byte displaced source never moves into game during cancellation");
         // Cleanup is intentionally left to the test harness; no real game path is ever accessed.
     }
 }
