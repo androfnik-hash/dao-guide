@@ -1,5 +1,6 @@
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Runtime.Versioning;
 using Microsoft.Win32.SafeHandles;
 
@@ -37,7 +38,7 @@ internal static class DesktopShortcut
         if (obj != null && Marshal.IsComObject(obj)) Marshal.FinalReleaseComObject(obj);
     }
 
-    internal static ShortcutOutcome Create(string desktop, string name, string target, string marker)
+    internal static ShortcutOutcome Create(string desktop, string name, string target, string marker, LaaPlan? verifiedGame = null)
     {
         object? shell = null, shortcut = null;
         string? staged = null;
@@ -45,7 +46,14 @@ internal static class DesktopShortcut
         {
             desktop = Preparation.SafePath(desktop);
             target = Preparation.SafePath(target);
-            _ = PackageFileSafety.Evidence(target, false);
+            // Retain a non-write/non-delete sharing handle so the verified game target cannot
+            // change between LAA validation and publication of its link.
+            using var retained = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var targetIdentity = PackageFileSafety.Evidence(retained.SafeFileHandle, false);
+            if (verifiedGame != null && (!verifiedGame.AlreadyEnabled || verifiedGame.FileIdentity != targetIdentity ||
+                verifiedGame.Path != target || retained.Length != verifiedGame.Bytes ||
+                Convert.ToHexString(SHA256.HashData(retained)) != verifiedGame.PatchedSha256))
+                return new(false, "Файл игры изменился после проверки 4GB. Ярлык не создан.");
             using var pins = new PackageFileSafety.ParentPins(desktop, Path.GetDirectoryName(target)!);
             string link = Path.Combine(desktop, name);
             if (File.Exists(link) || Directory.Exists(link))
@@ -62,6 +70,8 @@ internal static class DesktopShortcut
             value.Save();
             if (!Matches(staged, target, marker)) return new(false, "Не удалось проверить ярлык.");
             pins.Verify();
+            if (PackageFileSafety.Evidence(retained.SafeFileHandle, false) != targetIdentity ||
+                PackageFileSafety.Evidence(target, false) != targetIdentity) return new(false, "Целевой файл изменился. Ярлык не создан.");
             File.Move(staged, link); // Atomic no-overwrite publication; preserves an existing link even if created concurrently.
             staged = null;
             return new(true, "Ярлык создан на рабочем столе.");
@@ -122,7 +132,7 @@ internal static class GameDesktopShortcut
         {
             var plan = new LaaPatch(prep).Preview();
             if (!plan.AlreadyEnabled) return new(false, "Сначала установите 4GB-патч.");
-            return DesktopShortcut.Create(desktop, "Dragon Age Origins (4GB).lnk", plan.Path, "DAO Guide: 4GB game shortcut");
+            return DesktopShortcut.Create(desktop, "Dragon Age Origins (4GB).lnk", plan.Path, "DAO Guide: 4GB game shortcut", plan);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException)
         { return new(false, "Не удалось подтвердить установленный 4GB-патч. Ярлык не создан."); }

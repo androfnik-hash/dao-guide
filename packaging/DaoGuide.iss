@@ -82,7 +82,7 @@ begin
   if Packs <> '' then begin
       WizardForm.StatusLabel.Caption := 'Проверяем и подготавливаем выбранные комплекты...';
       if not Exec(ExpandConstant('{app}\DaoGuide.exe'), '--prepare-packages "' + ExpandConstant('{src}\Packages') + '" ' + Packs,
-        ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+        ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code) or ((Code <> 0) and (Code <> 2)) then
         MsgBox('Не все выбранные комплекты готовы. DAO Guide установлен. Недостающие файлы можно указать в мастере подготовки.', mbInformation, MB_OK);
   end;
   PrefDir := ExpandConstant('{localappdata}\DaoGuide');

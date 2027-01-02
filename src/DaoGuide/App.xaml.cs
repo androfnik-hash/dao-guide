@@ -13,7 +13,15 @@ public partial class App : Application
         {
             if (e.Args is ["--prepare-packages", var source, var ids])
             {
-                Shutdown(PreparedPackagesBootstrap.Import(source, AppContext.BaseDirectory, ids) ? 0 : 1);
+                bool prepared = PreparedPackagesBootstrap.Import(source, AppContext.BaseDirectory, ids);
+                if (!prepared && PreparedPackagesBootstrap.LastIncompleteStage is string retained)
+                {
+                    MessageBox.Show("Не удалось подтвердить или безопасно очистить неполный набор. Он сохранён для проверки:\n" + retained +
+                        "\nИгра не изменена. Остальные готовые наборы можно использовать.", "DAO Guide", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    Shutdown(2);
+                    return;
+                }
+                Shutdown(prepared ? 0 : 1);
                 return;
             }
             if (e.Args is ["--create-app-shortcut"])

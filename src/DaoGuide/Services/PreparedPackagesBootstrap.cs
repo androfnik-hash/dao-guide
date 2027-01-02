@@ -1,6 +1,7 @@
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using Microsoft.Win32.SafeHandles;
 
 namespace DaoGuide;
 
@@ -9,8 +10,10 @@ namespace DaoGuide;
 internal static class PreparedPackagesBootstrap
 {
     internal sealed record Entry(string RelativePath, long Bytes, string Sha256);
+    internal static string? LastIncompleteStage { get; private set; }
     internal static bool Import(string sourceRoot, string installRoot, string ids)
     {
+        LastIncompleteStage = null;
         try
         {
             sourceRoot = Preparation.SafePath(sourceRoot);
@@ -70,8 +73,10 @@ internal static class PreparedPackagesBootstrap
         return false;
     }
 
-    internal static bool CopySet(string source, string destinationRoot, string id, IReadOnlyList<Entry> entries)
+    internal static bool CopySet(string source, string destinationRoot, string id, IReadOnlyList<Entry> entries, Action<string>? beforePublish = null)
     {
+        OwnedStage? owned = null;
+        string? moved = null, unconfirmedStage = null;
         try
         {
             source = Preparation.SafePath(source); destinationRoot = Preparation.SafePath(destinationRoot);
@@ -85,19 +90,26 @@ internal static class PreparedPackagesBootstrap
             if (new DriveInfo(Path.GetPathRoot(destinationRoot)!).AvailableFreeSpace < entries.Sum(e => e.Bytes)) return false;
             string stage = Preparation.SafePath(Path.Combine(destinationRoot, ".pending-" + Guid.NewGuid().ToString("N")));
             if (!CreateDirectory(stage, IntPtr.Zero)) return false;
+            unconfirmedStage = stage;
+            owned = new OwnedStage(stage);
+            unconfirmedStage = null;
             using (var stagePins = new PackageFileSafety.ParentPins(stage))
             {
                 foreach (var e in entries)
                 {
                     string file = Inside(source, e.RelativePath), output = Inside(stage, e.RelativePath);
-                    Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+                    owned.CreateParents(Path.GetDirectoryName(output)!);
                     using var pins = new PackageFileSafety.ParentPins(Path.GetDirectoryName(file)!, Path.GetDirectoryName(output)!);
                     using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
                     var original = PackageFileSafety.Evidence(input.SafeFileHandle, false);
                     if (input.Length != e.Bytes || Convert.ToHexString(SHA256.HashData(input)) != e.Sha256) return false;
                     input.Position = 0;
-                    using (var target = new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                    { input.CopyTo(target); target.Flush(true); }
+                    using (var target = new FileStream(output, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+                    {
+                        owned.RecordFile(output, target.SafeFileHandle);
+                        input.CopyTo(target); target.Flush(true);
+                        owned.RecordFile(output, target.SafeFileHandle, e);
+                    }
                     if (PackageFileSafety.Evidence(input.SafeFileHandle, false) != original || PackageFileSafety.Evidence(file, false) != original) return false;
                     pins.Verify();
                     VerifyFile(output, e);
@@ -105,14 +117,97 @@ internal static class PreparedPackagesBootstrap
                 ValidateTree(stage, entries, hash: false);
                 stagePins.Verify();
             }
-            var stageIdentity = PackageFileSafety.Evidence(stage, true);
+            var stageIdentity = owned.Identity;
             roots.Verify();
-            // Atomic rename in same destination volume; destination must still be absent.
-            Directory.Move(stage, destination);
-            return PackageFileSafety.Evidence(destination, true) == stageIdentity;
+            beforePublish?.Invoke(stage);
+            // Reverify complete bytes and original object before handle-based no-replacement rename.
+            ValidateTree(stage, entries, hash: true);
+            if (PackageFileSafety.Evidence(stage, true) != stageIdentity) return false;
+            roots.Verify();
+            PackageFileSafety.MoveDirectory(stage, destination, stageIdentity);
+            moved = destination;
+            owned = null;
+            ValidateTree(destination, entries, hash: true);
+            if (PackageFileSafety.Evidence(destination, true) != stageIdentity) return false;
+            roots.Verify();
+            moved = null;
+            return true;
         }
         catch (Exception ex) when (Expected(ex)) { return false; }
+        finally
+        {
+            if (owned != null && !owned.CleanUp()) LastIncompleteStage ??= owned.Root;
+            if (moved != null) LastIncompleteStage ??= moved;
+            if (unconfirmedStage != null) LastIncompleteStage ??= unconfirmedStage;
+        }
     }
+
+    // Best-effort cleanup of only the exact objects this transaction created. A foreign,
+    // replaced, linked or uninspectable item aborts cleanup and preserves the staging directory.
+    private sealed class OwnedStage
+    {
+        private sealed record Item(PackageFileSafety.Identity Identity, bool Directory, Entry? Complete = null);
+        private readonly Dictionary<string, Item> items = new(StringComparer.OrdinalIgnoreCase);
+        internal string Root { get; }
+        internal PackageFileSafety.Identity Identity => items[Root].Identity;
+        internal OwnedStage(string root)
+        {
+            Root = root;
+            items.Add(root, new(PackageFileSafety.Evidence(root, true), true));
+        }
+        internal void CreateParents(string parent)
+        {
+            if (items.ContainsKey(parent)) return;
+            CreateParents(Path.GetDirectoryName(parent)!);
+            using var pins = new PackageFileSafety.ParentPins(Path.GetDirectoryName(parent)!);
+            if (!CreateDirectory(parent, IntPtr.Zero)) throw new IOException("Временная папка уже существует.");
+            items.Add(parent, new(PackageFileSafety.Evidence(parent, true), true));
+            pins.Verify();
+        }
+        internal void RecordFile(string path, SafeFileHandle handle, Entry? complete = null)
+        {
+            var identity = PackageFileSafety.Evidence(handle, false);
+            if (items.TryGetValue(path, out var previous) && previous.Identity != identity)
+                throw new IOException("Временный файл изменился.");
+            items[path] = new(identity, false, complete);
+        }
+        internal bool CleanUp()
+        {
+            try
+            {
+                // Validate the entire known tree first; do not recursively delete any directory.
+                foreach (var (path, info) in items)
+                {
+                    if (PackageFileSafety.Evidence(path, info.Directory) != info.Identity) return false;
+                    if (info.Complete != null) VerifyFile(path, info.Complete);
+                    if (info.Directory && Directory.EnumerateFileSystemEntries(path).Any(p => !items.ContainsKey(p))) return false;
+                }
+                foreach (var (path, info) in items.OrderByDescending(x => x.Key.Length))
+                {
+                    using var pins = new PackageFileSafety.ParentPins(Path.GetDirectoryName(path)!);
+                    using var handle = OpenForDeletion(path, info.Directory ? 0x30080u : 0x80010000u, 1, IntPtr.Zero, 3,
+                        0x00200000u | (info.Directory ? 0x02000000u : 0u), IntPtr.Zero);
+                    if (handle.IsInvalid || PackageFileSafety.Evidence(handle, info.Directory) != info.Identity ||
+                        PackageFileSafety.Evidence(path, info.Directory) != info.Identity ||
+                        (info.Directory && Directory.EnumerateFileSystemEntries(path).Any())) return false;
+                    pins.Verify();
+                    using var content = !info.Directory ? new FileStream(handle, FileAccess.Read) : null;
+                    if (info.Complete != null && (content == null || content.Length != info.Complete.Bytes ||
+                        Convert.ToHexString(SHA256.HashData(content)) != info.Complete.Sha256)) return false;
+                    int delete = 1;
+                    if (!SetFileInformationByHandle(handle, 4, ref delete, 1)) return false;
+                }
+                return true;
+            }
+            catch (Exception ex) when (Expected(ex)) { return false; }
+        }
+    }
+
+    [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle OpenForDeletion(string name, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetFileInformationByHandle(SafeFileHandle file, int infoClass, ref int data, uint length);
 
     private static string Inside(string root, string relative)
     {
