@@ -54,8 +54,8 @@ public sealed class Guide
         using var stream = typeof(Guide).Assembly.GetManifestResourceStream("DaoGuide.Content.ru.json")
             ?? throw new InvalidDataException("Нет материалов справочника.");
         var baseArticles = JsonSerializer.Deserialize<Article[]>(stream) ?? throw new InvalidDataException("Нет статей.");
-        using var route = typeof(Guide).Assembly.GetManifestResourceStream("DaoGuide.Content.route.ru.json");
-        if (route == null) return new Guide(baseArticles, []);
+        using var route = typeof(Guide).Assembly.GetManifestResourceStream("DaoGuide.Content.route.ru.json")
+            ?? throw new InvalidDataException("Нет материалов маршрута.");
         var document = JsonSerializer.Deserialize<RouteDocument>(route,
             new JsonSerializerOptions { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow })
             ?? throw new InvalidDataException("Нет маршрута.");
@@ -141,7 +141,7 @@ public sealed class Guide
     }
 
     public static bool IsAllowed(string url) =>
-        url == url.Trim() && !url.Any(c => char.IsControl(c) || c == '\\') &&
+        !string.IsNullOrEmpty(url) && url == url.Trim() && !url.Contains('@') && !url.Any(c => char.IsControl(c) || c == '\\') &&
         Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps &&
         uri.IsDefaultPort && uri.UserInfo.Length == 0 &&
         uri.Host is "steamcommunity.com" or "store.steampowered.com" or "www.nexusmods.com"

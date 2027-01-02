@@ -82,7 +82,17 @@ public partial class MainWindow
     private void RouteArticleNavigation(Article article)
     {
         var stage = guide.StageForArticle(article.Id);
-        if (stage == null || progress.Hidden.Contains("route")) return;
+        if (stage == null) return;
+        if (progress.Hidden.Contains("route"))
+        {
+            if (article.Stage != null)
+                Page.Children.Add(Button("Скрыть сюжетные детали", () =>
+                {
+                    guide.AllowSpoilers = false;
+                    ResetSpoilerView("Главная");
+                }));
+            return;
+        }
         var list = guide.RouteStages;
         int index = -1;
         for (int i = 0; i < list.Count; i++) if (list[i].Id == stage.Id) { index = i; break; }

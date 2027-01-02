@@ -24,7 +24,8 @@ Check(articles.Count >= 8 && articles.All(a => a.Stage == null), "Public content
 Check(articles.Select(a => a.Id).Distinct().Count() == articles.Count, "Unique article IDs");
 Check(articles.SelectMany(a => a.Checklist ?? []).Select(c => c.Id).Distinct().Count()
     == articles.Sum(a => a.Checklist?.Length ?? 0), "Unique checklist IDs");
-Check(articles.All(a => a.Blocks.Length > 0 && a.Sources.Length > 0 &&
+Check(articles.All(a => a.Blocks.Length > 0 && a.Sources.Length > 0) &&
+    articles.Where(a => a.Group != "route").All(a =>
     (a.Links ?? []).All(id => articles.Any(b => b.Id == id))), "Sources and cross references");
 Check(guide.Search("  ТАКТИКИ ").Any(a => a.Id == "tactics"), "Cyrillic search");
 Check(articles.SelectMany(a => a.Blocks).All(b => !b.Text.Contains(@"\n")), "No escaped line breaks");
@@ -58,6 +59,7 @@ PackageTransactionTests.Run(Check);
 MultiProfileTests.Run(Check);
 RuntimeTermsTests.Run(Check);
 RouteTests.Run(Check);
+RouteTests.Integrated(Check);
 File.WriteAllText(path, "{");
 try
 {

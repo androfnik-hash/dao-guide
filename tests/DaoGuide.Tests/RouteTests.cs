@@ -74,8 +74,49 @@ static class RouteTests
         check(Rejected(() => new Guide([articles[0] with { Sources = [new("bad","https://www.primagames.com.evil.example/")] }, .. articles.Skip(1)], stages)), "Untrusted source refused at content validation");
         check(Guide.IsAllowed("https://www.primagames.com/") && Guide.IsAllowed("https://primagames.com/")
             && Guide.IsAllowed("https://www.gamebanshee.com/") && Guide.IsAllowed("https://gamebanshee.com/")
-            && !Guide.IsAllowed("https://www.primagames.com:444/") && !Guide.IsAllowed("https://foo@www.gamebanshee.com/")
+            && !Guide.IsAllowed("https://www.primagames.com:444/") && !Guide.IsAllowed("https://foo@www.gamebanshee.com/") && !Guide.IsAllowed("https://@www.gamebanshee.com/")
             && !Guide.IsAllowed("https://www.gamebanshee.com.evil.example/") && !Guide.IsAllowed("http://www.primagames.com/"),
             "Trusted route source host, HTTPS and standard port restrictions");
     }
+    public static void Integrated(Action<bool,string> check)
+    {
+        var route = Guide.Load();
+        var stages = route.RouteStages;
+        check(stages.Count == 15 && stages.Select(s => s.Id).SequenceEqual(Enumerable.Range(1,15).Select(i=>$"route-{i:00}")),
+            "Integrated route contains exactly 15 ordered stages");
+        var publicArticles = route.Search("").Where(a=>a.Group=="route").ToArray();
+        check(publicArticles.Length == 15 && publicArticles.All(a=>a.Stage==null), "Integrated default exposes exactly 15 public cards");
+        var all = new Dictionary<string,Article>(StringComparer.Ordinal);
+        foreach (var article in publicArticles) all.Add(article.Id, article);
+        foreach (var stage in stages)
+        {
+            var publicEntry = publicArticles.Single(a=>a.Id==stage.PublicArticleId);
+            check(stage.SpoilerArticleId != null && !route.Open(stage.SpoilerArticleId, true)
+                && route.LinksFor(publicEntry).All(a=>a.Stage==null)
+                && route.Favorites(new HashSet<string>{stage.SpoilerArticleId}).Count==0,
+                $"Integrated gate default {stage.Id}");
+            route.AllowSpoilers = true;
+            check(route.Search("").Count(a=>a.Group=="route")==15, $"Integrated global only {stage.Id}");
+            route.Stage = stage.Id;
+            var visible = route.Search("").Where(a=>a.Group=="route").ToArray();
+            var detail = visible.Single(a=>a.Stage==stage.Id);
+            check(visible.Length==16 && detail.Id==stage.SpoilerArticleId && route.Open(detail.Id)
+                && route.LinksFor(publicEntry).Any(a=>a.Id==detail.Id)
+                && route.Favorites(new HashSet<string>{detail.Id}).Single().Id==detail.Id,
+                $"Integrated exact gate {stage.Id}");
+            all.Add(detail.Id, detail);
+            var completed = (detail.Checklist??[]).Select(i=>i.Id).ToHashSet(StringComparer.Ordinal);
+            check(route.RouteProgress(stage.Id, completed)==new RouteCompletion(0, publicEntry.Checklist?.Length??0),
+                $"Integrated public-only counts {stage.Id}");
+            route.AllowSpoilers=false;
+            check(route.Current==null && !route.Back() && route.Stage==null && !route.Open(detail.Id,true),
+                $"Integrated disable resets navigation {stage.Id}");
+        }
+        check(all.Count==30 && all.Values.All(a=>a.Blocks.Length>0 && a.Sources.Length>0 &&
+            a.Sources.All(s=>s.Url==null || Guide.IsAllowed(s.Url))), "Integrated all 30 cards loaded with trusted sources");
+        var checkIds=all.Values.SelectMany(a=>a.Checklist??[]).Select(i=>i.Id).ToArray();
+        check(checkIds.Distinct(StringComparer.Ordinal).Count()==checkIds.Length, "Integrated globally unique route checklist IDs");
+        Console.WriteLine($"ROUTE INVENTORY: {all.Count} cards / {all.Values.Sum(a=>a.Blocks.Length)} blocks / {checkIds.Length} checklist items");
+    }
+
 }
