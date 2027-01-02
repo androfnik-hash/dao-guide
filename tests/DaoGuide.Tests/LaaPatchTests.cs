@@ -5,6 +5,8 @@ using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using DaoGuide;
 
 static class LaaPatchTests
@@ -280,6 +282,43 @@ static class LaaPatchTests
                 if (!DefineDosDevice(1u | 2u | 4u | 8u, device, rawMapping))
                     throw new IOException("Unable to remove the exact temporary LAA test mapping.");
             }
+        }
+        if (OperatingSystem.IsWindows())
+        {
+            string aclRoot = Path.Combine(root, "acl"), ag = Path.Combine(aclRoot, "game"), ad = Path.Combine(aclRoot, "BioWare", "Dragon Age"),
+                ast = Path.Combine(aclRoot, "store"), ax = Path.Combine(ag, "bin_ship", "DAOrigins.exe");
+            Directory.CreateDirectory(Path.GetDirectoryName(ax)!);
+            Directory.CreateDirectory(Path.Combine(ag, "packages", "core"));
+            Directory.CreateDirectory(ad);
+            File.WriteAllBytes(ax, original);
+            var info = new FileInfo(ax);
+            var acl = info.GetAccessControl(AccessControlSections.Access);
+            acl.SetAccessRuleProtection(true, true); // Distinct from the inherited staging default.
+            info.SetAccessControl(acl);
+            check(info.GetAccessControl(AccessControlSections.Access).AreAccessRulesProtected,
+                "LAA test fixture has protected DACL");
+            string originalSecurity = LaaSecurity.Fingerprint(ax);
+            var aclService = new LaaPatch(new Preparation(ag, ad, ast, () => false));
+            var aclInstall = aclService.Apply(aclService.Preview());
+            check(aclInstall.State == PackageResult.Committed && aclInstall.Id != null,
+                "LAA replaces protected ACL fixture without weakening permissions");
+            check(LaaSecurity.Fingerprint(ax) == originalSecurity, "LAA preserves original owner/group/DACL semantics");
+            check(aclService.Inspect(aclInstall.Id!).State == PackageResult.Committed,
+                "LAA protected ACL recovery verified");
+            check(aclService.Rollback(aclInstall.Id!).State == PackageResult.RolledBack
+                && LaaSecurity.Fingerprint(ax) == originalSecurity && File.ReadAllBytes(ax).SequenceEqual(original),
+                "LAA rollback preserves protected DACL semantics");
+            var changedInstall = aclService.Apply(aclService.Preview());
+            check(changedInstall.State == PackageResult.Committed && changedInstall.Id != null,
+                "LAA second protected ACL fixture patch succeeds");
+            var changedAcl = info.GetAccessControl(AccessControlSections.Access);
+            changedAcl.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.AnonymousSid, null),
+                FileSystemRights.WriteData, AccessControlType.Deny));
+            info.SetAccessControl(changedAcl);
+            check(LaaSecurity.Fingerprint(ax) != originalSecurity
+                && aclService.Inspect(changedInstall.Id!).State == PackageResult.NeedsRecovery
+                && aclService.Rollback(changedInstall.Id!).State == PackageResult.Blocked,
+                "LAA semantic ACE mask/type change remains blocked");
         }
         // Cleanup is intentionally left to the test harness; no real game path is ever accessed.
     }
