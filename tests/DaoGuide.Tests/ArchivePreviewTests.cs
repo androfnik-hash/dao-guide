@@ -113,6 +113,23 @@ static class ArchivePreviewTests
             && Reject(() => ArchiveInspector.Inspect(Zip(("renamed.gda", [0x37,0x7a,0xbc,0xaf,0x27,0x1c], 0)), "fix-ru", game)),
             "Renamed nested ZIP, executable and 7z signatures refused");
 
+        string CommentZip(byte[] comment)
+        {
+            string p = Zip(("safe.gda", content, 0));
+            byte[] data = File.ReadAllBytes(p);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(data.Length - 2), (ushort)comment.Length);
+            File.WriteAllBytes(p, data.Concat(comment).ToArray());
+            return p;
+        }
+        check(Reject(() => ArchiveInspector.Inspect(CommentZip([65, 66, 67]), "fix-ru", game)),
+            "Archive comments refused to require exact end-of-file EOCD");
+        byte[] ambiguous = new byte[22];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(ambiguous, 0x06054b50);
+        ambiguous[20] = 1; // fake later EOCD with inconsistent comment length
+        check(Reject(() => ArchiveInspector.Inspect(CommentZip(ambiguous), "fix-ru", game)), "Ambiguous EOCD signature refused");
+        check(ArchiveInspector.Inspect(Zip(("plain.gda", content, 0)), "fix-ru", game).Entries.Single().Name == "plain.gda",
+            "Ordinary exact EOF EOCD remains accepted");
+
         Directory.CreateDirectory(Path.Combine(target, "data.gda"));
         check(ArchiveInspector.Inspect(archive, "fix-ru", game, manifest).Entries.Single(e => e.Name.EndsWith("data.gda")).Status == ArchiveEntryStatus.Blocked,
             "Existing directory blocks file target");

@@ -29,10 +29,19 @@ internal static class ArchiveInspector
         if (file.Length is <= 0 or > MaxArchive)
             throw new InvalidDataException("Размер ZIP вне допустимого диапазона (до 64 МиБ).");
         string archiveHash = ReadHash(file, file.Length, MaxArchive, token);
-        ValidateHeaders(file, token);
+        var headers = ValidateHeaders(file, token);
         file.Position = 0;
         using var zip = new ZipArchive(file, ZipArchiveMode.Read, leaveOpen: true);
-        if (zip.Entries.Count is 0 or > MaxEntries) throw Bad("Количество записей вне допустимого диапазона.");
+        if (zip.Entries.Count != headers.Count) throw Bad("Несовпадение числа записей центрального каталога.");
+        for (int i = 0; i < headers.Count; i++)
+        {
+            var h = headers[i];
+            var e = zip.Entries[i];
+            if (e.FullName != h.Name || e.Length != h.Bytes || e.CompressedLength != h.Compressed
+                || e.Crc32 != h.Crc || e.ExternalAttributes != h.Attributes)
+                throw Bad("ZipArchive прочитал другую запись центрального каталога.");
+        }
+
         var paths = new Dictionary<string, (string Name, bool Directory)>(StringComparer.OrdinalIgnoreCase);
         var explicitPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var entries = new List<ArchiveEntryPreview>();
@@ -195,23 +204,31 @@ internal static class ArchiveInspector
 
     // Conservative ZIP subset: single disk, no ZIP64, encryption, descriptor or unsupported flags/methods.
     // Validate central/local headers before opening compressed entries; never extract.
-    private static void ValidateHeaders(FileStream file, CancellationToken token)
+    private sealed record HeaderEntry(string Name, long Bytes, long Compressed, uint Crc, int Attributes);
+
+    private static IReadOnlyList<HeaderEntry> ValidateHeaders(FileStream file, CancellationToken token)
     {
-        int length = (int)Math.Min(file.Length, 65557);
-        byte[] tail = new byte[length];
-        file.Position = file.Length - length;
+        if (file.Length < 22) throw Bad("Неполный ZIP.");
+        byte[] tail = new byte[22];
+        file.Position = file.Length - tail.Length;
         file.ReadExactly(tail);
-        int eocd = -1;
-        for (int i = length - 22; i >= 0; i--)
-            if (U32(tail, i) == 0x06054b50 && i + 22 + U16(tail, i + 20) == length) { eocd = i; break; }
-        if (eocd < 0 || U16(tail, eocd + 4) != 0 || U16(tail, eocd + 6) != 0
+        // ZipArchive searches backwards for the end signature. Require exactly one final EOCD
+        // at EOF-22 with no archive comment, so our parser and ZipArchive cannot choose different EOCDs.
+        if (U32(tail, 0) != 0x06054b50 || U16(tail, 20) != 0)
+            throw Bad("ZIP с комментарием архива или неоднозначным концом не поддерживается.");
+        for (int i = 1; i <= tail.Length - 4; i++)
+            if (U32(tail, i) == 0x06054b50) throw Bad("Неоднозначная сигнатура конца ZIP.");
+        const int eocd = 0;
+        if (U16(tail, eocd + 4) != 0 || U16(tail, eocd + 6) != 0
             || U16(tail, eocd + 8) != U16(tail, eocd + 10)) throw Bad("Неподдерживаемая структура ZIP.");
+
         int count = U16(tail, eocd + 10);
         long offset = U32(tail, eocd + 16), size = U32(tail, eocd + 12);
-        if (count is 0 or > MaxEntries || offset + size != file.Length - length + eocd)
+        if (count is 0 or > MaxEntries || offset + size != file.Length - tail.Length + eocd)
             throw Bad("Неверный центральный каталог ZIP.");
         long end = offset + size, position = offset;
         var ranges = new List<(long Start, long End)>();
+        var entries = new List<HeaderEntry>();
         for (int i = 0; i < count; i++)
         {
             token.ThrowIfCancellationRequested();
@@ -227,6 +244,9 @@ internal static class ArchiveInspector
                 || compressed > MaxArchive || uncompressed > MaxEntry)
                 throw Bad("Шифрование, потоковые дескрипторы или неподдерживаемая структура ZIP.");
             byte[] centralName = new byte[name]; file.ReadExactly(centralName);
+            if (centralName.Any(b => b >= 128)) throw Bad("Имя ZIP должно быть ASCII.");
+            entries.Add(new(System.Text.Encoding.ASCII.GetString(centralName), uncompressed, compressed,
+                U32(central, 16), unchecked((int)U32(central, 38))));
             ValidateExtra(file, extra);
             file.Position = local;
             byte[] header = new byte[30]; file.ReadExactly(header);
@@ -251,6 +271,7 @@ internal static class ArchiveInspector
             expected = range.End;
         }
         if (expected != offset) throw Bad("Лишние данные перед центральным каталогом.");
+        return entries;
     }
 
     private static void ValidateExtra(FileStream file, int length)
