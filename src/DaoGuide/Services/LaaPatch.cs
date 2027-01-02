@@ -57,7 +57,8 @@ internal sealed class LaaPatch(Preparation prep)
         if (!string.Equals(Path.GetFileName(Target), "DAOrigins.exe", StringComparison.Ordinal)
             || !string.Equals(Path.GetFileName(Path.GetDirectoryName(Target)), "bin_ship", StringComparison.OrdinalIgnoreCase))
             throw Bad("Разрешён только bin_ship/DAOrigins.exe выбранной игры.");
-        foreach (var path in new[] { Target, History, Path.GetDirectoryName(prep.Game)! })
+        var gameParent = Path.GetDirectoryName(prep.Game) ?? throw Bad("Игра не должна находиться в корне тома.");
+        foreach (var path in new[] { Target, History, gameParent, prep.Documents })
         {
             var drive = new DriveInfo(Path.GetPathRoot(path)!);
             if (drive.DriveType != DriveType.Fixed || !drive.DriveFormat.Equals("NTFS", StringComparison.OrdinalIgnoreCase))
@@ -68,8 +69,7 @@ internal sealed class LaaPatch(Preparation prep)
         VerifyAncestors(Target);
         VerifyAncestors(prep.Documents);
         VerifyAncestors(prep.PackageStore);
-        if (Overlaps(prep.PackageStore, prep.Game) || Overlaps(prep.PackageStore, prep.Documents))
-            throw Bad("Хранилище журнала должно быть вне игры и документов.");
+        ValidateLayout();
     }
 
     private static void VerifyAncestors(string path)
@@ -91,6 +91,65 @@ internal sealed class LaaPatch(Preparation prep)
             if (exact != 1) throw Bad("Короткое имя 8.3 или неоднозначный путь Windows. Укажите полный обычный путь.");
             parent = current;
         }
+    }
+
+    [DllImport("kernel32.dll", EntryPoint = "GetFinalPathNameByHandleW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint GetFinalPathNameByHandle(SafeFileHandle file, StringBuilder path, uint capacity, uint flags);
+
+    // Drive letters, including SUBST aliases, are not physical identities. Resolve the
+    // deepest existing directory to its volume-GUID path, then append validated missing names.
+    private static string CanonicalDirectory(string path)
+    {
+        path = Preparation.SafePath(path);
+        VerifyAncestors(path);
+        var suffix = new Stack<string>();
+        string? existing = path;
+        while (existing != null && IsAbsent(existing))
+        {
+            suffix.Push(Path.GetFileName(existing));
+            existing = Path.GetDirectoryName(existing);
+        }
+        if (existing == null) throw Bad("Нет доступной родительской папки.");
+        using var handle = PackageFileSafety.OpenMetadata(existing, true, pin: true);
+        var identity = PackageFileSafety.Evidence(handle, true);
+        var buffer = new StringBuilder(32768);
+        uint size = GetFinalPathNameByHandle(handle, buffer, (uint)buffer.Capacity, 1); // VOLUME_NAME_GUID, FILE_NAME_NORMALIZED
+        if (size == 0 || size >= buffer.Capacity || PackageFileSafety.Evidence(existing, true) != identity)
+            throw Bad("Не удалось подтвердить физический путь NTFS.");
+        string canonical = buffer.ToString();
+        _ = VolumeName(canonical);
+        foreach (string part in suffix) canonical = canonical.TrimEnd('\\') + "\\" + part;
+        return canonical.TrimEnd('\\');
+    }
+
+    private static string VolumeName(string canonical)
+    {
+        const string prefix = @"\\?\Volume{";
+        if (!canonical.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            throw Bad("Требуется локальный том с идентификатором GUID.");
+        int end = canonical.IndexOf('}', prefix.Length);
+        if (end < 0 || !Guid.TryParseExact(canonical[prefix.Length..end], "D", out _)
+            || (end + 1 < canonical.Length && canonical[end + 1] != '\\'))
+            throw Bad("Не подтверждён идентификатор тома NTFS.");
+        return canonical[..(end + 1)];
+    }
+
+    private void ValidateLayout(string? stage = null)
+    {
+        string game = CanonicalDirectory(prep.Game), docs = CanonicalDirectory(prep.Documents),
+            store = CanonicalDirectory(prep.PackageStore);
+        if (Overlaps(game, docs) || Overlaps(game, store) || Overlaps(docs, store))
+            throw Bad("Физические папки игры, документов и журнала не должны пересекаться.");
+        var gameParent = Path.GetDirectoryName(prep.Game) ?? throw Bad("Игра не должна находиться в корне тома.");
+        string parent = CanonicalDirectory(gameParent);
+        if (!VolumeName(game).Equals(VolumeName(parent), StringComparison.OrdinalIgnoreCase)
+            || PackageFileSafety.Evidence(prep.Game, true).Volume != PackageFileSafety.Evidence(gameParent, true).Volume)
+            throw Bad("Временная папка должна находиться на томе игры.");
+        if (stage == null) return;
+        string staged = CanonicalDirectory(stage);
+        if (!VolumeName(staged).Equals(VolumeName(game), StringComparison.OrdinalIgnoreCase)
+            || Overlaps(staged, game) || Overlaps(staged, docs) || Overlaps(staged, store))
+            throw Bad("Физическое размещение резервной папки небезопасно.");
     }
 
     private static bool Overlaps(string a, string b) =>
@@ -181,8 +240,7 @@ internal sealed class LaaPatch(Preparation prep)
                 byte[] key = Key();
                 id = Guid.NewGuid().ToString("N");
                 string stageRoot = StageRoot(id);
-                if (Overlaps(stageRoot, prep.Game) || Overlaps(stageRoot, prep.Documents) || Overlaps(stageRoot, prep.PackageStore))
-                    return Block("Небезопасное размещение резервной копии.");
+                ValidateLayout(stageRoot);
                 CreateDirectoryExclusive(stageRoot);
                 using var stagePins = new PackageFileSafety.ParentPins(stageRoot);
                 string backup = Path.Combine(stageRoot, "original.bin");
@@ -197,6 +255,7 @@ internal sealed class LaaPatch(Preparation prep)
                 intent = true;
                 CheckReady();
                 pins.Verify(); stagePins.Verify();
+                ValidateLayout(stageRoot);
                 if (PackageFileSafety.Evidence(target, false) != snapshot.Identity
                     || ReadHash(target, approved.Bytes) != approved.OriginalSha256
                     || PackageFileSafety.Evidence(stage, false) != stageId
@@ -211,6 +270,7 @@ internal sealed class LaaPatch(Preparation prep)
                 File.Replace(stage, target, displaced, ignoreMetadataErrors: false);
                 fault?.Invoke(LaaCheckpoint.AfterApplyReplace);
                 pins.Verify(); stagePins.Verify();
+                ValidateLayout(stageRoot);
                 var patched = PackageFileSafety.Evidence(target, false);
                 if (!AfterReplacement(patched, stageId, snapshot.Identity)
                     || ReadHash(target, approved.Bytes) != approved.PatchedSha256
@@ -287,6 +347,7 @@ internal sealed class LaaPatch(Preparation prep)
                     || PackageFileSafety.Evidence(restore, false) != restoreIdentity
                     || ReadHash(restore, record.Plan.Bytes) != record.Plan.OriginalSha256)
                     throw Bad("Подмена файла или копии; откат остановлен.");
+                ValidateLayout(stageRoot);
                 MustBeAbsent(quarantined);
                 fault?.Invoke(LaaCheckpoint.BeforeRollbackReplace);
                 File.Replace(restore, target, quarantined, ignoreMetadataErrors: false);
@@ -381,6 +442,7 @@ internal sealed class LaaPatch(Preparation prep)
     {
         string target = Target;
         string root = StageRoot(record.Id);
+        ValidateLayout(root);
         string backup = Path.Combine(root, "original.bin"), stage = Path.Combine(root, "patched.bin"),
             displaced = Path.Combine(root, "displaced.bin"), restore = Path.Combine(root, "restore.bin"),
             quarantine = Path.Combine(root, "rolled-back.bin");

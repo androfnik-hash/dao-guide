@@ -14,6 +14,11 @@ static class LaaPatchTests
     private static extern bool CreateHardLinkW(string link, string existing, IntPtr reserved);
     [DllImport("kernel32.dll", EntryPoint = "GetShortPathNameW", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern uint GetShortPathName(string longPath, StringBuilder shortPath, uint capacity);
+    [DllImport("kernel32.dll", EntryPoint = "QueryDosDeviceW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint QueryDosDevice(string device, StringBuilder target, uint capacity);
+    [DllImport("kernel32.dll", EntryPoint = "DefineDosDeviceW", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DefineDosDevice(uint flags, string device, string target);
     static bool Rejected(Action action)
     {
         try { action(); return false; }
@@ -231,6 +236,45 @@ static class LaaPatchTests
         File.Move(replacement, db);
         check(stableDrift.Inspect(dr.Id!).State == PackageResult.NeedsRecovery
             && stableDrift.Rollback(dr.Id!).State == PackageResult.Blocked, "LAA same-byte backup replacement identity is ambiguous");
+        string nestedDocs = Path.Combine(aliasGame, "BioWare", "Dragon Age");
+        Directory.CreateDirectory(nestedDocs);
+        check(Rejected(() => new LaaPatch(new Preparation(aliasGame, nestedDocs, store, () => false)).Preview()),
+            "LAA rejects canonical game/Documents overlap");
+        check(Rejected(() => new LaaPatch(new Preparation(aliasGame, docs, Path.Combine(aliasGame, "new-store"), () => false)).Preview()),
+            "LAA rejects canonical game/store overlap even when store absent");
+
+        // A temporary test-only DOS-device alias (SUBST equivalent); never change an existing mapping.
+        string? device = null;
+        for (char letter = 'Z'; letter >= 'U'; letter--)
+        {
+            string candidate = letter + ":";
+            if (QueryDosDevice(candidate, new StringBuilder(1024), 1024) == 0 && Marshal.GetLastWin32Error() == 2)
+            { device = candidate; break; }
+        }
+        string rawMapping = @"\??\" + root;
+        if (device == null || !DefineDosDevice(1u | 8u, device, rawMapping))
+            Console.WriteLine("SKIP LAA SUBST fixture: local alias unavailable");
+        else
+        {
+            try
+            {
+                string mappedStore = device + "\\" + Path.GetFileName(aliasGame) + "\\not-created-store";
+                // Preparation itself should recognize the fixed volume and valid PE; the LAA guard must
+                // detect the physical overlap despite a distinct drive name.
+                var mappedPrep = new Preparation(aliasGame, docs, mappedStore, () => false);
+                bool physicallyBlocked = false;
+                try { _ = new LaaPatch(mappedPrep).Preview(); }
+                catch (InvalidDataException ex) { physicallyBlocked = ex.Message.Contains("Физические папки", StringComparison.Ordinal); }
+                check(physicallyBlocked, "LAA canonical guard rejects hidden overlap through temporary SUBST drive");
+                check(!Directory.Exists(Path.Combine(aliasGame, "not-created-store")), "LAA SUBST check creates no store");
+            }
+            finally
+            {
+                // EXACT_MATCH_ON_REMOVE | REMOVE_DEFINITION | RAW_TARGET_PATH | NO_BROADCAST_SYSTEM.
+                if (!DefineDosDevice(1u | 2u | 4u | 8u, device, rawMapping))
+                    throw new IOException("Unable to remove the exact temporary LAA test mapping.");
+            }
+        }
         // Cleanup is intentionally left to the test harness; no real game path is ever accessed.
     }
 }
