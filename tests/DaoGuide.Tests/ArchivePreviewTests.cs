@@ -108,6 +108,11 @@ static class ArchivePreviewTests
             try { ArchiveInspector.Inspect(archive, "fix-ru", game, token: canceled.Token); throw new Exception("Cancellation ignored"); }
             catch (OperationCanceledException) { check(true, "Cancellation checked"); }
         }
+        check(Reject(() => ArchiveInspector.Inspect(Zip(("renamed.gda", [0x50,0x4b,3,4,0,0], 0)), "fix-ru", game))
+            && Reject(() => ArchiveInspector.Inspect(Zip(("renamed.gda", [0x4d,0x5a,0,0], 0)), "fix-ru", game))
+            && Reject(() => ArchiveInspector.Inspect(Zip(("renamed.gda", [0x37,0x7a,0xbc,0xaf,0x27,0x1c], 0)), "fix-ru", game)),
+            "Renamed nested ZIP, executable and 7z signatures refused");
+
         Directory.CreateDirectory(Path.Combine(target, "data.gda"));
         check(ArchiveInspector.Inspect(archive, "fix-ru", game, manifest).Entries.Single(e => e.Name.EndsWith("data.gda")).Status == ArchiveEntryStatus.Blocked,
             "Existing directory blocks file target");

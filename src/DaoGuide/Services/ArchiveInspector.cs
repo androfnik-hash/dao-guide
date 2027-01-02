@@ -147,6 +147,8 @@ internal static class ArchiveInspector
     {
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         byte[] buffer = new byte[65536];
+        byte[] prefix = new byte[512];
+        int prefixLength = 0;
         uint crc = uint.MaxValue;
         long read = 0;
         int n;
@@ -157,11 +159,32 @@ internal static class ArchiveInspector
             read += n;
             sha.AppendData(buffer, 0, n);
             if (expectedCrc.HasValue)
+            {
+                int prefixBytes = Math.Min(prefix.Length - prefixLength, n);
+                buffer.AsSpan(0, prefixBytes).CopyTo(prefix.AsSpan(prefixLength));
+                prefixLength += prefixBytes;
                 for (int i = 0; i < n; i++) crc = CrcTable[(crc ^ buffer[i]) & 255] ^ (crc >> 8);
+            }
         }
         if (read != count || (expectedCrc.HasValue && ~crc != expectedCrc.Value)) throw Bad("Неверная длина или CRC ZIP.");
+        if (expectedCrc.HasValue && DisallowedSignature(prefix.AsSpan(0, prefixLength)))
+            throw Bad("Обнаружена сигнатура вложенного архива или исполняемого файла.");
         return Convert.ToHexString(sha.GetHashAndReset());
     }
+
+    // Extension checks are not authenticity checks. Also reject common nested archive/executable
+    // signatures even when renamed as a resource; this is deliberately not a malware scanner.
+    private static bool DisallowedSignature(ReadOnlySpan<byte> prefix) =>
+        prefix.StartsWith("PK\x03\x04"u8) || prefix.StartsWith("PK\x05\x06"u8)
+        || prefix.StartsWith("PK\x07\x08"u8) || prefix.StartsWith("Rar!\x1a\x07"u8)
+        || prefix.StartsWith(new byte[] { 0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c })
+        || prefix.StartsWith(new byte[] { 0x1f, 0x8b }) || prefix.StartsWith("BZh"u8)
+        || prefix.StartsWith(new byte[] { 0xfd, 0x37, 0x7a, 0x58, 0x5a, 0 })
+        || prefix.StartsWith(new byte[] { 0x28, 0xb5, 0x2f, 0xfd }) || prefix.StartsWith("MSCF"u8)
+        || prefix.StartsWith("MZ"u8) || prefix.StartsWith(new byte[] { 0x7f, 0x45, 0x4c, 0x46 })
+        || prefix.StartsWith(new byte[] { 0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1 })
+        || (prefix.Length >= 262 && prefix.Slice(257, 5).SequenceEqual("ustar"u8));
+
 
     private static readonly uint[] CrcTable = Enumerable.Range(0, 256).Select(i =>
     {
