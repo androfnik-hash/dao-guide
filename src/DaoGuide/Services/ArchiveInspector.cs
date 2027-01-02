@@ -18,14 +18,27 @@ internal static class ArchiveInspector
     internal static ArchivePreview Inspect(string archivePath, string componentId, string game,
         VerifiedArchiveProfile? profile = null, CancellationToken token = default)
     {
-        if (componentId is not ("fix-ru" or "fix-multi" or "ftg"))
-            throw new InvalidDataException("Для этого компонента предпросмотр ZIP не поддерживается.");
+        using var file = OpenLocalArchive(archivePath);
+        return InspectRetained(file, componentId, game, profile, token);
+    }
+
+    internal static FileStream OpenLocalArchive(string archivePath)
+    {
         if (!Path.GetExtension(archivePath).Equals(".zip", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Выберите локальный ZIP.");
+        return new FileStream(Preparation.SafePath(archivePath), FileMode.Open, FileAccess.Read, FileShare.Read);
+    }
+
+    internal static ArchivePreview InspectRetained(FileStream file, string componentId, string game,
+        VerifiedArchiveProfile? profile, CancellationToken token = default)
+    {
+        if (componentId is not ("fix-ru" or "fix-multi" or "ftg"))
+            throw new InvalidDataException("Для этого компонента предпросмотр ZIP не поддерживается.");
         game = Preparation.SafePath(game);
         if (!File.GetAttributes(game).HasFlag(FileAttributes.Directory))
             throw new InvalidDataException("Папка игры недоступна.");
-        using var file = new FileStream(Preparation.SafePath(archivePath), FileMode.Open, FileAccess.Read, FileShare.Read);
+        file.Position = 0;
+
         if (file.Length is <= 0 or > MaxArchive)
             throw new InvalidDataException("Размер ZIP вне допустимого диапазона (до 64 МиБ).");
         string archiveHash = ReadHash(file, file.Length, MaxArchive, token);
@@ -152,7 +165,17 @@ internal static class ArchiveInspector
         else paths.Add(name, (name, directory));
     }
 
-    private static string ReadHash(Stream stream, long count, long maximum, CancellationToken token, uint? expectedCrc = null)
+    // Only the transaction engine uses this on its already verified, retained archive handle and staged CreateNew file.
+    internal static void CopyVerifiedEntry(ZipArchiveEntry entry, Stream destination, long bytes, string sha)
+    {
+        if (entry.Length != bytes || bytes > MaxEntry) throw Bad("Размер записи изменился.");
+        using var source = entry.Open();
+        if (ReadHash(source, bytes, MaxEntry, default, entry.Crc32, destination) != sha)
+            throw Bad("Хеш записи изменился.");
+    }
+
+
+    private static string ReadHash(Stream stream, long count, long maximum, CancellationToken token, uint? expectedCrc = null, Stream? destination = null)
     {
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         byte[] buffer = new byte[65536];
@@ -167,6 +190,7 @@ internal static class ArchiveInspector
             if (n > maximum - read || n > count - read) throw Bad("Фактический объём данных превышает заявленный.");
             read += n;
             sha.AppendData(buffer, 0, n);
+            destination?.Write(buffer, 0, n);
             if (expectedCrc.HasValue)
             {
                 int prefixBytes = Math.Min(prefix.Length - prefixLength, n);
