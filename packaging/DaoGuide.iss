@@ -1,4 +1,4 @@
-[Setup]
+﻿[Setup]
 AppId=DaoGuide
 AppName=DAO Guide
 AppVersion=0.3.0
