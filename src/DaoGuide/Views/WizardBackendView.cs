@@ -130,4 +130,124 @@ public partial class MainWindow
         Page.Children.Add(plan);
     }
 
+
+    private void BaseRuPanel(Preparation prep)
+    {
+        Page.Children.Add(Text("Проверенная локальная установка русского языка", "Subheading"));
+        Page.Children.Add(Text("Используется только совпадающий с изученным набором оригинальный локальный архив и его распакованная папка. Файлы издателя не встроены. Точный архив и все 3295 исходных файла проверяются по SHA-256, включая 5 документов (они не устанавливаются). Выберите папку распаковки с addins, modules, packages, docs. Именованные потоки в распакованных файлах блокируются; стандартный Mark-of-the-Web исходного архива не удаляется. Существующие отличающиеся файлы не перезаписываются. Выберите нужные категории; не отмечайте лишнее."));
+        var archive = WizardSourceField(Page, "Исходный RAR русского языка", false);
+        var folder = WizardSourceField(Page, "Распакованная папка русского языка", true);
+        var text = new CheckBox { Content = "Текст", IsChecked = true };
+        var voice = new CheckBox { Content = "Озвучка", IsChecked = true };
+        var video = new CheckBox { Content = "Локализованные ролики/сцены", IsChecked = true };
+        Page.Children.Add(text); Page.Children.Add(voice); Page.Children.Add(video);
+        var status = Text("План ещё не построен.");
+        var planPanel = new StackPanel();
+        var engine = new BaseRuTransaction(prep);
+        var transaction = new ComboBox { IsEditable = true, FontSize = 16, Padding = new Thickness(6), Margin = new Thickness(0, 6, 0, 6) };
+        void Clear() { planPanel.Children.Clear(); status.Text = "Выбор изменён. Нужен новый план."; }
+        archive.TextChanged += (_, _) => Clear(); folder.TextChanged += (_, _) => Clear();
+        foreach (var check in new[] { text, voice, video }) { check.Checked += (_, _) => Clear(); check.Unchecked += (_, _) => Clear(); }
+        Page.Children.Add(Button("Проверить русский пакет и построить план", () =>
+        {
+            Clear();
+            var a = archive.Text; var f = folder.Text;
+            var selection = new BaseRuSelection(text.IsChecked == true, voice.IsChecked == true, video.IsChecked == true);
+            WizardOperation("Проверка русского пакета", token => engine.Preview(a, f, selection, token), preview =>
+            {
+                status.Text = preview.Message;
+                planPanel.Children.Add(Text($"Новых файлов: {preview.NewFiles}; совпадающих: {preview.IdenticalFiles}; новых байтов: {preview.NewBytes}."));
+                planPanel.Children.Add(Text("Отдельных операций: " + preview.Operations + ". План привязан к текущим путям и состоянию назначения."));
+                if (preview.State != PackageResult.Prepared) return;
+                planPanel.Children.Add(Button("Применить только этот проверенный план", () =>
+                {
+                    if (!Confirm("Установить только выбранные локальные файлы?", prep.Game,
+                        $"Новых файлов: {preview.NewFiles}; совпадающих: {preview.IdenticalFiles}; новых байтов: {preview.NewBytes}. Отличающиеся файлы не заменяются. Игра должна быть закрыта.")) return;
+                    planPanel.Children.Clear();
+                    WizardOperation("Подготовка и установка русского пакета",
+                        token => engine.Apply(a, f, selection, token, preview), ShowOutcome, status, true);
+                }));
+            }, status, true);
+        }));
+        Page.Children.Add(status); Page.Children.Add(planPanel);
+        Page.Children.Add(Text("Журнал установки русского пакета", "Subheading"));
+        System.Windows.Automation.AutomationProperties.SetName(transaction, "ID транзакции русского пакета");
+        TryStep(() => transaction.ItemsSource = engine.ListTransactions(), status);
+        Page.Children.Add(transaction);
+        void ShowOutcome(BaseRuOutcome outcome)
+        {
+            status.Text = $"{outcome.State}: {outcome.Message}\nID: {outcome.Id}\nОжидает: {outcome.Pending}; зафиксировано: {outcome.Committed}; откатано: {outcome.RolledBack}.";
+            if (!string.IsNullOrEmpty(outcome.Id)) transaction.Text = outcome.Id;
+            TryStep(() => transaction.ItemsSource = engine.ListTransactions(), status);
+        }
+        Page.Children.Add(Button("Проверить запись журнала", () =>
+        {
+            string key = transaction.Text;
+            WizardOperation("Проверка журнала", _ => engine.Inspect(key), ShowOutcome, status, false);
+        }));
+        Page.Children.Add(Button("Продолжить прерванную транзакцию", () =>
+        {
+            string key = transaction.Text;
+            if (!Confirm("Продолжить только выбранную транзакцию?", prep.Game, key)) return;
+            WizardOperation("Восстановление операции", _ => engine.Resume(key), ShowOutcome, status, false);
+        }));
+        Page.Children.Add(Button("Откатить выбранную транзакцию", () =>
+        {
+            string key = transaction.Text;
+            if (!Confirm("Откатить только проверенные установленные файлы?", prep.Game, key + "\nИзменённые и конфликтующие файлы не удаляются.")) return;
+            WizardOperation("Откат русского пакета", _ => engine.Rollback(key), ShowOutcome, status, false);
+        }));
+    }
+
+    private void LaaPanel(Preparation prep)
+    {
+        Page.Children.Add(Text("4GB / Large Address Aware", "Subheading"));
+        Page.Children.Add(Text("Устанавливается только флаг LAA в заголовке совместимого локального DAOrigins.exe. Это не подмена игры, не изменение DRM и не обещание устранить все сбои. Подписанные/неподдерживаемые файлы и неопределённые подписи блокируются. Если флаг уже есть, ничего не нужно менять."));
+        Page.Children.Add(Button("Официальная справка NTCore ↗", () => External("https://ntcore.com/software/4gb-patch/"), "Link"));
+        var patch = new LaaPatch(prep);
+        TextBox? id = null;
+        var status = Text("План 4GB ещё не проверен.");
+        var planPanel = new StackPanel();
+        Page.Children.Add(Button("Проверить флаг и план 4GB", () =>
+        {
+            planPanel.Children.Clear();
+            TryStep(() =>
+            {
+                var plan = patch.Preview();
+                status.Text = plan.AlreadyEnabled ? "Флаг LAA уже включён. Изменения не нужны."
+                    : $"Путь: {plan.Path}\nРазмер: {plan.Bytes}\nSHA-256 до: {plan.OriginalSha256}\nSHA-256 после: {plan.PatchedSha256}";
+                if (plan.AlreadyEnabled) return;
+                planPanel.Children.Add(Button("Применить только флаг LAA", () =>
+                {
+                    if (!Confirm("Установить флаг LAA с резервной копией?", plan.Path, status.Text)) return;
+                    planPanel.Children.Clear();
+                    WizardOperation("Установка LAA", _ => patch.Apply(plan), ShowOutcome, status, false);
+                }));
+            }, status);
+        }));
+        Page.Children.Add(status);
+        Page.Children.Add(planPanel);
+        id = WizardSourceFieldForId("ID транзакции 4GB");
+        void ShowOutcome(PackageOutcome outcome)
+        {
+            status.Text = outcome.State + ": " + outcome.Message + "\nID: " + outcome.Id;
+            if (outcome.Id != null && id != null) id.Text = outcome.Id;
+        }
+        Page.Children.Add(Button("Откатить 4GB по ID", () => TryStep(() =>
+        {
+            if (!Confirm("Восстановить проверенную резервную копию DAOrigins.exe?", prep.Game, id.Text)) return;
+            var key = id.Text;
+            WizardOperation("Откат LAA", _ => patch.Rollback(key), ShowOutcome, status, false);
+        }, status)));
+    }
+
+    private TextBox WizardSourceFieldForId(string label)
+    {
+        Page.Children.Add(Text(label));
+        var input = new TextBox { FontSize = 16, Padding = new Thickness(8),
+            Background = (System.Windows.Media.Brush)FindResource("Slate"), Foreground = (System.Windows.Media.Brush)FindResource("Ink") };
+        System.Windows.Automation.AutomationProperties.SetName(input, label);
+        Page.Children.Add(input);
+        return input;
+    }
 }

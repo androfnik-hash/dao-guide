@@ -55,24 +55,24 @@ internal static class PackageFileSafety
             throw Bad("тип исходного файла или жёсткие ссылки.");
     }
 
-    internal static Identity Evidence(SafeFileHandle handle, bool directory)
+    internal static Identity Evidence(SafeFileHandle handle, bool directory, bool allowOuterMarkOfTheWeb = false)
     {
         if (!GetFileInformationByHandle(handle, out var info)
             || (info.Attributes & (uint)FileAttributes.ReparsePoint) != 0
             || ((info.Attributes & (uint)FileAttributes.Directory) != 0) != directory
             || (!directory && info.Links != 1))
             throw Bad("тип, идентичность или жёсткие ссылки.");
-        CheckStreams(handle, directory);
+        CheckStreams(handle, directory, allowOuterMarkOfTheWeb);
         return new(info.VolumeSerial, info.IndexHigh, info.IndexLow, info.Attributes, SecurityHash(handle));
     }
 
-    internal static Identity Evidence(string path, bool directory)
+    internal static Identity Evidence(string path, bool directory, bool allowOuterMarkOfTheWeb = false)
     {
         using var handle = OpenMetadata(path, directory);
-        return Evidence(handle, directory);
+        return Evidence(handle, directory, allowOuterMarkOfTheWeb);
     }
 
-    private static void CheckStreams(SafeFileHandle handle, bool directory)
+    private static void CheckStreams(SafeFileHandle handle, bool directory, bool allowOuterMarkOfTheWeb)
     {
         byte[] buffer = new byte[65536];
         // FileStreamInfo = 7; ERROR_HANDLE_EOF = 38 means no streams (normal for a directory).
@@ -81,7 +81,7 @@ internal static class PackageFileSafety
             if (directory && Marshal.GetLastWin32Error() == 38) return;
             throw Bad("потоки файла недоступны.");
         }
-        int offset = 0, count = 0;
+        int offset = 0; bool data = false, motw = false;
         while (true)
         {
             if (offset > buffer.Length - 24) throw Bad("неверный список потоков.");
@@ -90,8 +90,16 @@ internal static class PackageFileSafety
             if (bytes == 0 || bytes % 2 != 0 || bytes > buffer.Length - offset - 24)
                 throw Bad("неверное имя потока.");
             string name = Encoding.Unicode.GetString(buffer, offset + 24, (int)bytes);
-            if (name != "::$DATA" || ++count != 1) throw Bad("обнаружен именованный поток данных.");
-            if (next == 0) return;
+            long length = BinaryPrimitives.ReadInt64LittleEndian(buffer.AsSpan(offset + 8));
+            if (length < 0) throw Bad("неверный размер потока.");
+            if (name == "::$DATA" && !data) data = true;
+            else if (!directory && allowOuterMarkOfTheWeb && name == ":Zone.Identifier:$DATA" && !motw && length <= 4096) motw = true;
+            else throw Bad("обнаружен именованный поток данных.");
+            if (next == 0)
+            {
+                if (!data && !directory) throw Bad("основной поток не обнаружен.");
+                return;
+            }
             if (next % 8 != 0 || next < 24 + bytes || next > buffer.Length - offset)
                 throw Bad("неверный список потоков.");
             offset += (int)next;

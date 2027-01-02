@@ -7,7 +7,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace DaoGuide;
 
-internal sealed record BaseRuPreview(PackageResult State,string Message,int NewFiles,int IdenticalFiles,long NewBytes,int Operations,BaseRuSelection Selection);
+internal sealed record BaseRuPreview(PackageResult State,string Message,int NewFiles,int IdenticalFiles,long NewBytes,int Operations,BaseRuSelection Selection,string? Fingerprint=null);
 internal sealed record BaseRuOutcome(PackageResult State,string? Id,string Message,int Pending=0,int Committed=0,int RolledBack=0);
 
 // Fixed-profile, new-only localization transaction; this does not implement a general mod installer.
@@ -30,7 +30,7 @@ internal sealed class BaseRuTransaction
     private sealed record Intent(string Id,string Game,string ArchiveSha,BaseRuSelection Selection,Op[] Ops,ParentEvidence[] Parents,PackageFileSafety.Identity StageIdentity);
     private sealed record Box(string Payload,string Mac);
     private enum Location { Pending,Committed,RolledBack }
-    private sealed record Plan(Op[] Ops,int Identical,long Bytes);
+    private sealed record Plan(Op[] Ops,int Identical,long Bytes,ParentEvidence[] Matched);
     private string History=>Path.Combine(prep.PackageStore,"base-ru-transactions");
     private string StageRoot(string id)=>Path.Combine(Path.GetDirectoryName(prep.Game)!,".DaoGuide-base-ru-"+id);
     private string Stage(string id,int op)=>Path.Combine(StageRoot(id),"stage-"+op);
@@ -71,21 +71,21 @@ internal sealed class BaseRuTransaction
         for(string? p=Path.GetDirectoryName(path);p!=null;p=Path.GetDirectoryName(p))
         { DirectoryOrdinary(p); ExactName(p); }
     }
-    private static FileStream OpenVerified(string path)
+    private static FileStream OpenVerified(string path,bool outer=false)
     {
         path=Preparation.SafePath(path);
         var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,128*1024,FileOptions.SequentialScan);
         try {
-            var evidence=PackageFileSafety.Evidence(stream.SafeFileHandle,false);
-            if(PackageFileSafety.Evidence(path,false)!=evidence)throw Bad("Файл изменился.");
+            var evidence=PackageFileSafety.Evidence(stream.SafeFileHandle,false,outer);
+            if(PackageFileSafety.Evidence(path,false,outer)!=evidence)throw Bad("Файл изменился.");
             ExactName(path);
             return stream;
         }catch{stream.Dispose();throw;}
     }
-    private static void HashCopy(FileStream source,long length,string hash,Stream? output,CancellationToken cancel)
+    private static void HashCopy(FileStream source,long length,string hash,Stream? output,CancellationToken cancel,bool outer=false)
     {
         if(source.Length!=length)throw Bad("Размер файла не совпадает.");
-        var identity=PackageFileSafety.Evidence(source.SafeFileHandle,false);
+        var identity=PackageFileSafety.Evidence(source.SafeFileHandle,false,outer);
         using var sha=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         byte[] buffer=new byte[128*1024]; long total=0; int count;
         while((count=source.Read(buffer,0,buffer.Length))>0)
@@ -95,7 +95,7 @@ internal sealed class BaseRuTransaction
             sha.AppendData(buffer,0,count); output?.Write(buffer,0,count);
         }
         if(total!=length||!Convert.ToHexString(sha.GetHashAndReset()).Equals(hash,StringComparison.OrdinalIgnoreCase)||
-            PackageFileSafety.Evidence(source.SafeFileHandle,false)!=identity)throw Bad("SHA-256 или метаданные не совпадают.");
+            PackageFileSafety.Evidence(source.SafeFileHandle,false,outer)!=identity)throw Bad("SHA-256 или метаданные не совпадают.");
     }
     private void Ready(){if(!OperatingSystem.IsWindows()||prep.IsGameRunning)throw Bad("Закройте игру и конфигуратор; требуется Windows.");}
     private static Dictionary<string,bool> Inventory(IEnumerable<BaseRuEntry> files)
@@ -137,8 +137,8 @@ internal sealed class BaseRuTransaction
             ||Under(extracted,prep.PackageStore)||Under(prep.PackageStore,extracted)||Under(archive,prep.PackageStore))
             throw Bad("Выберите независимую папку распаковки и архив вне игры/документов.");
         VerifyAncestors(archive); VerifyAncestors(extracted); ExactName(extracted);
-        var archiveHandle=OpenVerified(archive);
-        try { HashCopy(archiveHandle,profile.ArchiveBytes,profile.ArchiveSha256,null,cancel);
+        var archiveHandle=OpenVerified(archive,outer:true);
+        try { HashCopy(archiveHandle,profile.ArchiveBytes,profile.ArchiveSha256,null,cancel,outer:true);
         var expected=Inventory(profile.Files); var found=ListTree(extracted);
         if(expected.Count!=found.Count||expected.Any(e=>!found.TryGetValue(e.Key,out bool d)||d!=e.Value))
             throw Bad("Состав распакованной папки не соответствует профилю.");
@@ -156,7 +156,7 @@ internal sealed class BaseRuTransaction
     {
         Ready();
         var groups=new Dictionary<string,(bool Dir,List<BaseRuEntry> Files)>(StringComparer.OrdinalIgnoreCase);
-        int identical=0;long bytes=0;
+        int identical=0;long bytes=0;var matched=new List<ParentEvidence>();
         var selected=profile.Files.Where(f=>selection.Includes(f.Category)).ToArray();
         if(selected.Length==0)throw Bad("Выберите компонент.");
         foreach(var f in selected)
@@ -176,19 +176,39 @@ internal sealed class BaseRuTransaction
                 if(i<tail.Length-1)DirectoryOrdinary(path);
             }
             if(missing==null)
-            {using var file=OpenVerified(target);HashCopy(file,f.Bytes,f.Sha256,null,cancel);identical++;continue;}
+            {using var file=OpenVerified(target);HashCopy(file,f.Bytes,f.Sha256,null,cancel);matched.Add(new(target,PackageFileSafety.Evidence(file.SafeFileHandle,false)));identical++;continue;}
             if(!groups.TryGetValue(missing,out var group))groups[missing]=group=(directory,new());
             group.Files.Add(f);bytes=checked(bytes+f.Bytes);
         }
         var ops=groups.OrderBy(g=>g.Key,StringComparer.Ordinal).Select((g,i)=>new Op(i,g.Key,g.Value.Dir,g.Value.Files.ToArray())).ToArray();
         if(ops.Length>0 && new DriveInfo(Path.GetPathRoot(prep.Game)!).AvailableFreeSpace < bytes+64*1024*1024)
             throw Bad("Недостаточно свободного места для staging.");
-        return new(ops,identical,bytes);
+        return new(ops,identical,bytes,matched.OrderBy(x=>x.Path,StringComparer.Ordinal).ToArray());
+    }
+    // The local preview binds the exact profile, selected categories, target roots, new operations and
+    // observed target/parent file identities. No fingerprint authorizes a different or stale plan.
+    private string Fingerprint(Plan p,BaseRuSelection selection)
+    {
+        var scope=new {
+            prep.Game, prep.Documents, profile.ArchiveSha256,Selection=selection,p.Identical,p.Bytes,p.Matched,
+            Parents=ParentPaths(p.Ops).Select(path=>new ParentEvidence(path,PackageFileSafety.Evidence(path,true))).ToArray(),
+            Ops=p.Ops.Select(o=>new {o.Rel,o.Directory,Files=o.Files.Select(f=>new {f.Path,f.Bytes,f.Sha256}).ToArray()}).ToArray()
+        };
+        return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(scope)));
+    }
+    private void CheckApproval(Plan p,BaseRuSelection selection,BaseRuPreview? approved)
+    {
+        if(approved==null||approved.Selection!=selection||
+            approved.State!=(p.Ops.Length==0?PackageResult.NoChanges:PackageResult.Prepared)||
+            approved.NewFiles!=p.Ops.Sum(o=>o.Files.Length)||approved.IdenticalFiles!=p.Identical||
+            approved.NewBytes!=p.Bytes||approved.Operations!=p.Ops.Length||
+            approved.Fingerprint!=Fingerprint(p,selection))
+            throw Bad("Предварительный план изменился. Постройте и подтвердите новый план.");
     }
     internal BaseRuPreview Preview(string archive,string extracted,BaseRuSelection selection,CancellationToken cancellationToken=default)
     {
         try{Ready();using var archiveHandle=ValidateSource(archive,extracted,cancellationToken);var p=MakePlan(selection,cancellationToken);
-            return new(p.Ops.Length==0?PackageResult.NoChanges:PackageResult.Prepared,"Проверка точного профиля завершена.",p.Ops.Sum(o=>o.Files.Length),p.Identical,p.Bytes,p.Ops.Length,selection);}
+            return new(p.Ops.Length==0?PackageResult.NoChanges:PackageResult.Prepared,"Проверка точного профиля завершена.",p.Ops.Sum(o=>o.Files.Length),p.Identical,p.Bytes,p.Ops.Length,selection,Fingerprint(p,selection));}
         catch(Exception ex) when(Expected(ex)){return new(PackageResult.Blocked,ex.Message,0,0,0,0,selection);}
     }
     private static void NewDir(string path)
@@ -303,16 +323,17 @@ internal sealed class BaseRuTransaction
         using var dst=new FileStream(Preparation.SafePath(destination),FileMode.CreateNew,FileAccess.Write,FileShare.None);
         PackageFileSafety.CheckOrdinaryFile(dst.SafeFileHandle);HashCopy(src,f.Bytes,f.Sha256,dst,cancel);dst.Flush(true);
     }
-    internal BaseRuOutcome Apply(string archive,string extracted,BaseRuSelection selection,CancellationToken cancellationToken=default)
+    internal BaseRuOutcome Apply(string archive,string extracted,BaseRuSelection selection,CancellationToken cancellationToken=default, BaseRuPreview? approved=null)
     {
         lock(Gate)
         {
             string? id=null;bool durable=false;
             try
             {
-                Ready();using var archiveHandle=ValidateSource(archive,extracted,cancellationToken);var preview=MakePlan(selection,cancellationToken);
+                                Ready();using var archiveHandle=ValidateSource(archive,extracted,cancellationToken);var preview=MakePlan(selection,cancellationToken);
+                CheckApproval(preview,selection,approved);
                 if(preview.Ops.Length==0)return new(PackageResult.NoChanges,null,"Все выбранные файлы уже совпадают.");
-                using var guard=Lock(true);var p=MakePlan(selection,cancellationToken);
+                using var guard=Lock(true);var p=MakePlan(selection,cancellationToken);CheckApproval(p,selection,approved);
                 if(p.Ops.Length==0)return new(PackageResult.NoChanges,null,"Изменений нет.");
                 var parents=ParentPaths(p.Ops).Select(path=>new ParentEvidence(path,PackageFileSafety.Evidence(path,true))).ToArray();
                 byte[] key=Key(true);id=Guid.NewGuid().ToString("N");var stageRoot=StageRoot(id);
@@ -336,8 +357,7 @@ internal sealed class BaseRuTransaction
                     PackageFileSafety.Evidence(stageRoot,true));
                 VerifyParents(intent);
                 var latest=MakePlan(selection,cancellationToken);
-                if(latest.Identical!=p.Identical||latest.Ops.Length!=p.Ops.Length||
-                    !latest.Ops.Select(o=>o.Rel).SequenceEqual(p.Ops.Select(o=>o.Rel)))throw Bad("План назначения изменился во время staging.");
+                CheckApproval(latest,selection,approved);
                 cancellationToken.ThrowIfCancellationRequested();Durable(Journal(id),Seal(intent,key));durable=true;
                 return Move(intent,key,false);
             }

@@ -54,8 +54,28 @@ static class BaseRuTests
         var p = engine.Preview(archive,folder,selection);
         check(p.State == PackageResult.Prepared && p.IdenticalFiles == 1 && p.NewFiles == 2 && p.Operations == 2 && !File.Exists(missing) && engine.ListTransactions().Length == 0,
             "Base RU preview groups missing directory and existing-parent file, no changes");
+        BaseRuOutcome ApplyReviewed(BaseRuTransaction tx,CancellationToken cancel=default)
+            => tx.Apply(archive,folder,selection,cancel,tx.Preview(archive,folder,selection,cancel));
+        check(engine.Apply(archive,folder,selection).State==PackageResult.Blocked && engine.ListTransactions().Length==0, "Base RU missing explicit preview blocked");
+        string parked=existing+".saved";
+        File.Move(existing,parked);
+        File.Copy(parked,existing);
+        check(engine.Apply(archive,folder,selection,default,p).State==PackageResult.Blocked &&
+            engine.ListTransactions().Length==0, "Base RU same-byte changed identity invalidates approval");
+        File.Delete(existing); File.Move(parked,existing);
+        File.WriteAllText(archive+":Zone.Identifier","[ZoneTransfer]\r\nZoneId=3");
+        check(engine.Preview(archive,folder,selection).State==PackageResult.Prepared
+            && File.ReadAllText(archive+":Zone.Identifier").Contains("ZoneId=3"), "Base RU standard outer MotW preserved");
+        File.WriteAllText(archive+":unexpected","x");
+        check(engine.Preview(archive,folder,selection).State==PackageResult.Blocked, "Base RU unexpected outer ADS blocked");
+        File.Delete(archive+":unexpected");
+        File.Delete(archive+":Zone.Identifier");
+        File.Copy(Path.Combine(folder,files[1].Path),missing);
+        check(engine.Apply(archive,folder,selection,default,p).State==PackageResult.Blocked && engine.ListTransactions().Length==0
+            && File.Exists(missing), "Base RU approved preview invalidated by destination change");
+        File.Delete(missing);
         using var cts=new CancellationTokenSource();cts.Cancel();
-        check(engine.Apply(archive,folder,selection,cts.Token).State==PackageResult.Blocked && engine.ListTransactions().Length==0,
+        check(ApplyReviewed(engine,cts.Token).State==PackageResult.Blocked && engine.ListTransactions().Length==0,
             "Base RU cancellation before mutation");
         var doc=Path.Combine(folder,files[^1].Path);File.WriteAllText(doc,"tampered");
         check(engine.Preview(archive,folder,selection).State==PackageResult.Blocked,"Base RU excluded doc still verified");
@@ -69,19 +89,19 @@ static class BaseRuTests
         {check(engine.Preview(archive,folder,selection).State==PackageResult.Blocked,"Base RU hardlinked input blocked even outside source");File.Delete(hard);}
         else Console.WriteLine("SKIP Base RU hardlink creation unavailable");
         var badProfile=profile with {Files=profile.Files.Select((f,i)=>i==0?f with {Path="../escape.tlk"}:f).ToArray()};
-        check(BaseRuTransaction.ForTests(prep,badProfile).Apply(archive,folder,selection).State==PackageResult.Blocked &&
+        check(ApplyReviewed(BaseRuTransaction.ForTests(prep,badProfile)).State==PackageResult.Blocked &&
             !File.Exists(Path.Combine(root,"escape.tlk")),"Base RU escaping profile rejected");
         var extra = Path.Combine(folder,"extra.txt"); File.WriteAllText(extra,"x");
         check(engine.Preview(archive,folder,selection).State == PackageResult.Blocked, "Base RU extra source rejected"); File.Delete(extra);
         File.WriteAllText(missing,"different");
-        check(engine.Apply(archive,folder,selection).State == PackageResult.Blocked && File.ReadAllText(missing) == "different" && engine.ListTransactions().Length == 0,
+        check(ApplyReviewed(engine).State == PackageResult.Blocked && File.ReadAllText(missing) == "different" && engine.ListTransactions().Length == 0,
             "Base RU conflicts block before mutation"); File.Delete(missing);
-        var outcome = engine.Apply(archive,folder,selection);
+        var outcome = ApplyReviewed(engine);
         check(outcome.State == PackageResult.Committed && File.ReadAllText(missing) == "textB" &&
             File.ReadAllText(Path.Combine(game,"packages/core_ep1/voice/a.fsb")) == "voiceA" && !Directory.Exists(Path.Combine(game,"docs")) &&
             !Directory.Exists(Path.Combine(game,"packages/core/movies")), "Base RU exact selected payload only");
         check(engine.Inspect(outcome.Id!).State == PackageResult.Committed, "Base RU recovered commit classification read-only");
-        check(engine.Apply(archive,folder,selection).State == PackageResult.NoChanges && engine.ListTransactions().Length == 1, "Base RU identical no new journal");
+        check(ApplyReviewed(engine).State == PackageResult.NoChanges && engine.ListTransactions().Length == 1, "Base RU identical no new journal");
         var foreign = Path.Combine(game,"packages/core_ep1/voice/foreign.txt"); File.WriteAllText(foreign,"foreign");
         check(engine.Rollback(outcome.Id!).State == PackageResult.NeedsRecovery && File.Exists(missing) && File.Exists(foreign),
             "Base RU rollback blocks entire plan on unexpected tree content");
@@ -91,14 +111,14 @@ static class BaseRuTests
             !Directory.Exists(Path.Combine(game,"packages/core_ep1/voice")), "Base RU rollback preserves identical data");
         // A fault after the first actual rename leaves a durable, classifiable plan.
         var interrupted = BaseRuTransaction.ForTests(prep,profile,_=>throw new IOException("Synthetic interruption"));
-        var partial = interrupted.Apply(archive,folder,selection);
+        var partial = ApplyReviewed(interrupted);
         check(partial.State == PackageResult.NeedsRecovery && partial.Id != null, "Base RU partial move returns transaction ID");
         var state=engine.Inspect(partial.Id!);
         check(state.State == PackageResult.NeedsRecovery && state.Pending==1 && state.Committed==1,"Base RU partial commit classified");
         check(engine.Resume(partial.Id!).State == PackageResult.Committed,"Base RU resume completes exact pending object");
         check(engine.Rollback(partial.Id!).State==PackageResult.RolledBack,"Base RU rollback after resume");
         check(engine.Resume(partial.Id!).State==PackageResult.NeedsRecovery,"Base RU resume forbidden after rollback");
-        var tampered=engine.Apply(archive,folder,selection);
+        var tampered=ApplyReviewed(engine);
         var journal=Path.Combine(store,"base-ru-transactions",tampered.Id+".json");
         var journalBytes=File.ReadAllBytes(journal);
         File.WriteAllText(journal,"{}");
@@ -110,10 +130,10 @@ static class BaseRuTests
         check(engine.Preview(archive,folder,selection).State==PackageResult.Blocked,"Base RU NTFS alternate stream blocked");
         File.Delete(ads);
         Directory.Delete(Path.Combine(game,"packages/core_ep1"),false);
-        check(engine.Apply(archive,folder,selection).State==PackageResult.Blocked,"Base RU missing DLC anchor blocked");
+        check(ApplyReviewed(engine).State==PackageResult.Blocked,"Base RU missing DLC anchor blocked");
         Directory.CreateDirectory(Path.Combine(game,"packages/core_ep1"));
         // Test a replaced parent (same textual path and fresh identity) during resume.
-        var pending=interrupted.Apply(archive,folder,selection);
+        var pending=ApplyReviewed(interrupted);
         var parent=Path.Combine(game,"packages","core_ep1");
         Directory.Move(parent,parent+"-old");
         Directory.CreateDirectory(parent);
