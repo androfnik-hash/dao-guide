@@ -1,0 +1,3318 @@
+using System.IO;
+
+namespace DaoGuide;
+
+internal sealed record BaseRuEntry(string Path,long Bytes,string Sha256,string Category);
+internal sealed record BaseRuSelection(bool Text,bool Voice,bool Video)
+{
+    internal bool Includes(string category) => category switch
+    { "text" => Text, "voice" => Voice, "locale-video" => Video, _ => false };
+}
+internal sealed record BaseRuProfile(long ArchiveBytes,string ArchiveSha256,BaseRuEntry[] Files)
+{
+    // Only metadata for the exact user-provided RAR; authenticity and redistribution rights not established.
+    // No original files, audio, dialogue, or source archive included.
+    internal static BaseRuProfile Official { get; } = new(1652778900,
+        "F82551F6B717576FE36D3B46F80C73C6C72CBEA7B74045BD1EB0070394CF766F",
+        Inventory.Split('\n',StringSplitOptions.RemoveEmptyEntries).Select(line => {
+            var fields = line.TrimEnd('\r').Split('|');
+            return new BaseRuEntry(fields[0],long.Parse(fields[1],System.Globalization.CultureInfo.InvariantCulture),fields[2],fields[3]);
+        }).ToArray());
+    private const string Inventory = """
+addins/dao_prc_ep_1/core/data/talktables/dao_prc_ep_1_c_ru-ru.tlk|100|B92B30CAC3A2919869FB575FDDF89145E9695A86DA662EDC48ADB4DD0356B1D4|text
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/facialanimations/modulefacialanimations.erf|73388183|E44F8FE1D2FB6EC2FA53515F8A0B7D323898C77B33D0638F7A61CD62D28BD144|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/aoa100_aidan.fev|7189|BBC695D9B8902AB68D3BC160C4CDC9B6E2C75481934EB89024473D59D6D61295|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/aoa100_aidan.fsb|3210208|EA5EC3780D1C092C22DA6B7AB3A5A8C802267E726A013D8DBE69DAAB298B0868|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/aoa100_alarmed_man.fev|3178|5CA504BDAA1317A7394131B32D7C20902A8DE45873D9445DC541B532B9C15770|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/aoa100_alarmed_man.fsb|166432|B390FA80EA647945E5BFC672759FC48C750D1449C5E72FD69CBDAC5E3220BC72|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/aoa100_ambient_post_f.fev|2948|D85E9D32940BFD7FFADE8F2F3EF548345D0AA19E7C245940DF59E79FF3DD81D4|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/aoa100_ambient_post_f.fsb|39616|D5CAB36EB79D6BDB253EB3CACBB9C5F135A40C715B636C17D3D6028D22498CE9|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/aoa100_ambient_post_m.fev|2948|F4751229196875D1BA5CBBB51EB9516BE55A48DD318B8A68144CC488FA718DB9|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/aoa100_ambient_post_m.fsb|45664|3DDACA3CECB44506B1396D97F6DC2BB5CC06EE3317E77D55722C6BDC0DE1C2B2|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/aoa100_garevel_postaoa.fev|3413|B5C7AD196FE6E31386E80FF58DAB67025BBCBE48B2B3E718DDC4931A9F052AAE|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/aoa100_garevel_postaoa.fsb|365216|5A4DDCF1B49C2A629682F54DDAE3987299BA11452FE405D17B492F1319D609D4|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/aoa100_militia_leader.fev|3111|1DBAC48A0C0653C6886DBC0EB10C8EE820DCAB7B4D5C7307533FCECD45AD1F6E|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/aoa100_militia_leader.fsb|185120|4A42194DF37944C3D7E32E7C09C205A15D4FC464AD66EE426F16DA6542082A1B|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/aoa100_militia_survivor.fev|3308|C1480591E4474DEE9BA505944FFD9DFD2ACB1ED231FEB55AFEAF427BE9B22B9A|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/aoa100_militia_survivor.fsb|82752|C9C63FF83EFC6459C7D73F886392A1F43BC4E9B4ACA80894B71920D1B396E1B5|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_aidan.fev|4066|A55FB25709D80B998FE33F612B768496DB40C289762B99A38F95E4E3F5ADCDD7|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_aidan.fsb|662304|BA8EFD125BCB297F7FDDCF8600993E56D12B8AC9CA7BE093310ADB5A16C00237|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_apostate_1.fev|2864|F8FAA33F80BBCB897D36B00AB7E5BC4F66D9C2BCA1E9D8D1E17B4974E829A0B8|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_apostate_1.fsb|106432|5763095E664AF0DE3251173ED73D93768AFAE56FE66EB3E57C7626AD6EA8AD4C|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_apostate_2.fev|2864|A020C409003876E5263AB42A00BE439204B6BB5504D3AA851BDD25AAE6DE55AC|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_apostate_2.fsb|41920|4DFCD18B096F5C12DCED4D7D7ACF6B846BD020921968ED20CCA524CCD856C9A0|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_apostate_3.fev|2864|CE7BB535F81F1C6F2F0ED979F507E0B9D464CF51013BA22EDD178821D39CAB27|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_apostate_3.fsb|67776|600E17838DB5E741B371ACB57C27CAADF6A5AB0DABC06BDBD2FBDAD597A33F57|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_apostate_leader.fev|2815|813311D74BF1770B98BBB8356BFD8F52C04EA846DDFCCDD6683D8C749E9273EC|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_apostate_leader.fsb|30368|40BF636E6AA17A24F6F5587DDD5F815F6FA1395FF07242DADFE0246705F31B34|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_chanter.fev|3140|4F598D81FE5FEB9444E5C4C4DD717BE804071FE95102A63F07CF344C092C4996|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_chanter.fsb|348128|5B4C1C70AD30C541E9C1D4F49D1E496BA50ACC613A4FC677CA7933BD3BF90A3D|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_commoner_1.fev|3184|2EAECDFDEA208488992D1F5C5342DA17F04F0C078A0CED30B44249CECCCE7622|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_commoner_1.fsb|136448|F12B73DDF568033A114C884A77248E0705FD9521203418BFE1465DD4FC02DCDA|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_commoner_2.fev|2928|09EA20C1CE10C7614F7DEAFFD8984D6C41189999B1701D9BFF6D2C231140F7D1|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_commoner_2.fsb|70560|668516CB8254AF98FED4E75EE92D09582E8FD9317DF2156E2E9A85123BA60D5D|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_dark_wolf.fev|4498|4E6C662E2A5AE1FEFB4F54B50417FB45E9BC43727284B8F110B7298D181A0ADD|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_dark_wolf.fsb|712832|20FFF632ED36D21F44A81FF24E4A76DAD41A46A7EAC3F8BB82C8E597797D3E2B|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_dwarfmerch.fev|2928|8207E2523A11DE877CFF250B497CEBB6D1B38AF1DCC9C1E44006BAFBF5FF72B2|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_dwarfmerch.fsb|78240|423BCCF87677ABBB5BA973528911B2039485E8D7425B95635A1D88372E66B423|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_guard.fev|3299|80B4D641B9C5AC799DA7DE123C52406EDE44E1DF1B957B71950CA809EAD4CB16|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_guard.fsb|269728|924A2ADC2648F6476E4244A6098ED44E8A53B676CF8986F70E1C1482722A5A9E|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_guard_ambient.fev|3680|32DE9DF7F06DFCACCEC69DD662E31128DBBE7FE9A45EDC0198BF905D3440687A|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_guard_ambient.fsb|275456|58F4672CF3A74E570DD2ABC90B777FC039D00DC18A50BB8F40E43555FC61FFDE|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_guard_ambient_female.fev|4293|8DBE1702B9E0BB933268B228CBD35B2445C219251BABB01A8305DBD7CD18141E|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_guard_ambient_female.fsb|482400|90273C4F80316B3DDBB43D8FE1D46F99CBC2BDA40836001321C35DDC608DCA70|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_kendrick.fev|3335|AD929C468BE1DFACAE964FF7C92A84DA294D896CA64974B21FA9F1023ADB5530|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_kendrick.fsb|269728|A1F805BADDCAB6051BAC18323F698AB46550F14ACA1DF9B87AF223E342024EA4|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_lieutenant.fev|3039|F396D516378802297643B01F53D3870BD57041054A4D407EBF485017D471ED25|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_lieutenant.fsb|75776|97CCB4878AB9EDE1A7AFAF24EE41BA0F0C1765604033D655CB5B4B3D2A959BA4|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_market_smuggler.fev|3212|AF7864AE73429E9B69553FD688581E5BC694F014AE7C7848B11057DBB2B3462C|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_market_smuggler.fsb|159584|D7EFF0353575BBA77CEF6F260D25B4E62020BC9E7AEE1FC13FFBE9E8B1FD3CC3|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_merchant_1.fev|2928|AFEEF834C8C48AA03BB41B84B55BAB64BF01686E113FACEB42C0160834AAA80C|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_merchant_1.fsb|51744|391A6FAC880FC002E86377C45EC29DE65C22B18684FC93F0492BE03FAF642E08|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_merchant_2.fev|2928|6A9365D08B50C41358FB9CD1076F3F588BF8C5C345B6F92E677416B7870C6176|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_merchant_2.fsb|50016|627932BC6896854BB8269B3B074925254B49E3D2227743480BCA4A6802AB932F|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_mervis.fev|4796|986BEEFB0AA66BB6461EA570D5BD36930C99A9BAD1CD2D2D38D38D6ABC8A4691|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_mervis.fsb|1459104|64D1F1E392FB4BEBE9849E217507BDB398967329DF509C9DBA9B18D745B94407|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_micah.fev|3080|69C536D1C19886F8015C88D846736F918C3FF06C4CC2DE31C1DFBF92E3A9777F|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_micah.fsb|85952|F5E689F220FBEAF0B7AA85B375C59B30BEC4AE0C14785ADB18F028BF52263C15|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_namaya.fev|3431|3DFBF639BEB6E38765B9828EF76CE75A78340476FB5FF2A79B32A091E0A6D9A2|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_namaya.fsb|340480|BF198A41E035B1B1E01402D198165714E4FADFDC51101F6981CA728EA303681B|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_noble.fev|2903|112BED92C815B76BA9DF36C7E744B3AA55DB6674C556A624A3FE50EEADC41E77|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_noble.fsb|96416|5DE9B50BB24A0866E1DC4479FD94B0B244890998A3A5D0C2F8777DCA34FE9D9A|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_refugee_f.fev|2986|D6D3B9537E45179C845DA6452E67CF2EA1D0FDD42BA0B8CE61D24F71AB482B01|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_refugee_f.fsb|124416|BD6655164107536CDF2B21DB8DFF34B662F1C4D4EB8412CAECF52CA9A5A632F9|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_refugee_m.fev|2986|8D2E8247E598B44B441A43C432054BCB61E900F10F97910B16B68CE494C89CDB|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_refugee_m.fsb|140512|1908E47645439CAC3B5E45E9772E1C26E43524F580FDBEF431C0AC8A3CBDB7FA|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_shady_figure.fev|4967|91E29C5A470F7C98FF710003E873B19B0EEAD447303E0CE91385B3EAB57E33FB|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_shady_figure.fsb|946560|ED1B85CF4B8F4BCB9C50BFE93795BDC2F3528176764412F291074506371C0EAD|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_sniper.fev|3251|3CAFF53E532A338E4574549D9A1DED0B1974610A51FD5E312EC44AC5CBA3F193|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_sniper.fsb|274656|FA84302B56EF3C08B3577385E57243EC0194E2B08BA287A4DBD0E6FCF74CC0B9|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_survivor_1.fev|3248|1137494FE699E394FA7BC064B1C0FC326D3D534DCC7A2B97ACB075FCFAF537FB|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_survivor_1.fsb|173792|449AD9798043F8E2646CF98FA07C1F2BC4EE078E82A45DEAB5C469EEF751E4E8|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_survivor_2.fev|2928|64FE8E92A4E7ABF2329B471CFC3BBE1CE9514F711384298ECD113C5F26575F66|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_survivor_2.fsb|41984|56261B02F0A9187EE0964F9DEA768EA764D90611BE380D26DA274CF4702CF0D3|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_templar.fev|3950|689FBB663B9791E8A3F7AEB9413264A8F02AC80DAF812A3169A5582B8ACF4675|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_templar.fsb|645920|804ABA267C6AA6CE81FF7BD62E81A44906F45959A52C9F8F3ED20B2DBEE18D76|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_thug_lc.fev|2913|3D0C1263C0E4A70CFAB4DA0272C2231495161607E9E0032EA9136BFD2696246D|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_thug_lc.fsb|65824|B2F2A936632A21575E008B493F117CD4378D5B935156C41405038967B3BF6818|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_thug_lc_leader.fev|2880|1292D613A8ABCB497B0EA65146612F17613BE9ED8F7042DCB52803C837CA29E1|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_thug_lc_leader.fsb|86912|702258C996CFFC371A0C0FC929B9E8C930E58D2F9C8F9C1A4B963FC223817922|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_villager_female.fev|2953|F4D18BAD7C23FBDF95DD4041E6AF54A9EAA866160965B7674524BEF0240D41E5|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_villager_female.fsb|117568|AFF745A533809BD428056E0E8E2DF87A35BC4FDEB49A00AB62BE71D7713DC616|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_villager_male.fev|2943|D26D937D7F276600CD534ABD5D496681479A644D9F072E2B781CF7DB133ADEA4|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_villager_male.fsb|63488|37FE036A8B7F742C1D4A570D327791E85DD34A669D4D36C455FE0DE6D67CD0E1|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_wynne.fev|6502|38CB9A56F20CFAFA99A8C723158730C07343E208AD0B243440101786E5CBE8B9|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa100_wynne.fsb|2753984|718A81DAB5FD03F0FB409DACA60B293879E8511DEE1E5EA572BCB00838F8D47F|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa110_bartender.fev|3599|6ED4B3AF747355757873724C0034CD1B49DD28AF4504F23AE9A82CFF67D5D2FD|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa110_bartender.fsb|319872|F7400D027AFF9ED2B386984D907AEB516799F9E905691F3D158FD53217C608FA|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa110_colbert.fev|5610|E56763080A6015DAF90AF037AC109FCA09A7CB1CDE83C3EA523B4B19E4FAE01C|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa110_colbert.fsb|1415104|6EB6BC68B4B41A585984EE046191106B7433E8757009EB086BFA7C6B59CB666E|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa110_commenter_1.fev|2933|2DB18EF7568BB3E1B0C747208D4A031E08A49C5D589C7DA396349FB72E974CAD|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa110_commenter_1.fsb|40608|5BB4FBB4D14E50ACB7FB664FB7F9EF10EC532169206FE2427FCB4BB671E6B08C|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa110_commenter_2.fev|2933|AF26DC93ED0D7EA540F38ACD2BAE4B4C803FA6BA66245BCB88255D5C9B77327F|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa110_commenter_2.fsb|59776|E2EB9B30145F3A73363A316B2408665D317951DA7B69EF6A9C8FC5DBD4780553|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa110_innkeeper.fev|4200|42D5024146D271B511A6FAB88EEA3799FA4C19C0CEE8C45805F73911D569CFF8|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa110_innkeeper.fsb|679616|60A37EB62BB763ED8FEE778D254A40EB0B40B48299E0E32F7D65D04D23C620E3|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa110_prankster_1.fev|2933|047F65EFF2E760319AAA5E667584EBF609E4B1C5D8EDB37A049DF409F8562A5A|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa110_prankster_1.fsb|27840|D2751E7884C2EAA5F680F1C2C19CA0471C5EB97CCDD0BA95919ADE92300DDBDF|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa110_prankster_2.fev|2933|A3794AF357ABDA3FDD86CB4843FB6E3CFB96803A1214E058C8D8677468CF3044|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa110_prankster_2.fsb|57760|CE1DD4C78628CFBAE87337B518603C955025D0A8BC666F4BB3BEDEA01480873C|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa110_sorcha.fev|3911|497B83BE0333D6EE54BF0B949CD14E031CC3AFA754E198B708BDA8A6796BD779|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa110_sorcha.fsb|678528|53DDB6453CE212DA5D742B3CE0F4393F0655F3FEB2DDD51AC3CD7F1F850017B7|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa110_tavern_banter.fev|4886|5DB59E92F8475FEBF2CC95044EE5E84D5D7B8E71683E7B5B48AA71743AADA881|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa110_tavern_banter.fsb|892640|0536CBE50A6E37D153F1D595276A5D422CE6521767C889EF81E5036F32F8A29E|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa130_smuggler.fev|2794|00FCEF19FF1F96744324F588D4512174419105CF0A5E186C0C64CA9C7465D575|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa130_smuggler.fsb|12576|ABE55564F13CEAD85512000F5C9857C02BE2A276A4A7F246911E461205E5DFC3|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa130_smuggler_leader.fev|3902|54F570DABD1CA9A859A9DA700BF93A17642C50CD7B0768D86583A3978C0FBDAF|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa130_smuggler_leader.fsb|551904|D96ADE60D6224EAF722972BAC04F34E311B18B80D4DD97B5887C259BC74AD02A|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa140_grieving_widow.fev|3016|E955589D5F264B893FF368F98BEFCB3C6DBC33E92B2A9E32EB6EC0D474549C74|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa140_grieving_widow.fsb|100224|7DF1532D449AEDC0AC0598411E91FB1849CE505CE418AF16138B77266364FCA3|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa140_revered_mother.fev|3356|3119F14080F1AC1E51A897A999A093188BA91727E8AE65714EE8D421B2B59971|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa140_revered_mother.fsb|272992|0B3EA0F547E0FBB3E7E3642D0ACB08DF13B2B8A92F9F56EE0DF465DF2EBA7990|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa140_templar_apostate.fev|3571|9ABCC4FC8F2F931C5A6B57A7C5E56C2B86A94DDCC88A9FA80584D0B1178BA05E|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa140_templar_apostate.fsb|289088|7D511A5B17264B84339743D03B894069ACC4F46EB4EE1DFFC15ED2278FBFC88F|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa150_moonshine_leader.fev|2958|EAFD102E05DAE98AED56A2CC81D6C0D563A208B008AF535B274B37846AF3B970|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/coa150_moonshine_leader.fsb|53056|C12E53BF40ABC6C799D2BF49971E19D9BB2ECA1D2981B0A96F6C033ED7995E32|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/gxa000_anders.fev|15891|3D3B049A92C73BA71E0100F856F6C3DB7E5B8EBA2914B3F6294AF140A2EB1584|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/gxa000_anders.fsb|7983072|F53B62C5396E2A37A46B1889DC4B3CD2780C041657B3DE97851E7E44A8D8B445|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/gxa000_cut_ending.fev|3376|9A1B1D1B540856E5B5D74CBB51BEDA0C1EAE6A55FDA16494DB5BBC7FAFAC2EA2|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/gxa000_cut_ending.fsb|383008|2E3C63BB4259F68810AF95B811CF315B4B4B2579CF4EA477ACA657AC636296E9|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/gxa000_cut_post_blackmarsh.fev|3297|60EA29B4F3F97EF0DDE881468EF3CA1ED24A4342069DF4E433AC0ADA90B5CCFA|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/gxa000_cut_post_blackmarsh.fsb|394560|598D6F176E128196A829821D014A3BB7256518398299B951FACD2F6B0E2B2198|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/gxa000_cut_post_legion.fev|3395|844EEBD194FABEB1C385CB475264630D36F4F31ACC2A04E4F7771B7A3B91253E|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/gxa000_cut_post_legion.fsb|509312|3C8B2719CA9DCE151AE191F276754A911EC6662F2E5AE043467C74E48B146F85|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/gxa000_cut_post_righteous.fev|3112|6D7D0C8FDF7C27E9E22680EEA8AC8F1EC02F7F93D3A2674B6BDE6D973446764F|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/gxa000_cut_post_righteous.fsb|138240|D68CA5C579DFFFE00A5CC8A90F9FD038E941D607B706E1C52D9CFDC10930FCA1|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/gxa000_justice.fev|15736|8F527917C819BF37699852894B98AED0BC6BA09A57B03CB71152E032B7C5F563|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/gxa000_justice.fsb|8771104|2B40C627DC8289BDF2FC1415FD57552A5639F77CD9EDC2A6C225842872DE844C|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/gxa000_nathaniel.fev|17115|F98E212C90857A566E32DB2AA01D769C8D8A8C3EBCF815B4BCAACFFA4711915E|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/gxa000_nathaniel.fsb|7570208|DD021C68041FA691F8EA4727046031D7DEF0235477EA0B19A9FB364DDDD417AE|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/gxa000_oghren.fev|15371|51D7D6268E9A4BF831A69AD4BF5BECCAB19903CBCA67D6816F1EECA417035D81|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/gxa000_oghren.fsb|8280800|4330C0B865E6029AF7C8F96B8E9CA46BB676F0AA3FF1AD2E99D9422373030A92|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/gxa000_sigrun.fev|16647|91172C2B4573B66C635270079466BE57E12BA3F3BADAAC2E46A96DA615402A84|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/gxa000_sigrun.fsb|8457376|57A42834B3D2212733442C43C647F58CD8FDF15A463BAB0CBA2B85D52C7EAD3D|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/gxa000_velanna.fev|15236|DFAA73E4F0C7F59824F4D9656A3A863B7A0179B60761DD82E3F6A2801481F031|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/gxa000_velanna.fsb|6639520|2FAE2CBEE075BBBA351B8AA60EAFDEB965A89F2DDF1C47D5CADCF94211915676|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/gxa_party_banter.fev|39400|9E1F94FBD9C942D8E31331714ADF3B52612D79DC2A4039E8CCB035192C1A58CD|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/gxa_party_banter.fsb|16017568|C65F12F0668EF058B119FC08A677C8371004073B3A6B7557EE11ABFC1FAD17B1|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/gxa_party_barks.fev|8808|350B86361420B2BEA8C825184A78E001CDA95AC5BAB9D0B896EE316E3F9A940F|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/gxa_party_barks.fsb|3936192|A495EEA20E2ED6A8042C0129CD80935308D6B8163351A2C880461752E30B4A35|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int100_ending.fev|9464|E510A42FC8FE1109A4883D2B8F7CDB16B606D16866B8CC00918566E1E106B1AD|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int100_ending.fsb|3561856|20F6C700C59D025F7B800565337DBB5ED539EA4899523DD00579F64923DBB6EA|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int100_female_warden.fev|4899|581FCD431AB8C997B60C422204ACF5639BDBC6BD8925EA2347AB548540E2F4C9|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int100_female_warden.fsb|805760|08AB2DD7FA4A045544CDC8D0B86353F4318B1B12311A3B23F89AB3064D66A880|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int100_intro_cutscene.fev|3863|825719217BBB19C16CE7927B84D39CA29A039F68C331CE95FB28C6027F859E45|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int100_intro_cutscene.fsb|713184|865ADD144E93F8E1A5D66A8E51B49A929426BBB7078D2372D1126FBD5E50044E|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int100_merchant.fev|2856|4F1A934965814E161A04E4B704FB84E00731041B62223849AA3F6B502A782D69|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int100_merchant.fsb|47264|91D72C6DAA4EDB78E0632B4110F56697995F8ABA964A5E02A74E8044B24DB5FD|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int100_rallying_soldier_1st.fev|3183|459F2D030FF6F89169ED9420B48422E959FFC36642A322AB6557C145712EDB35|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int100_rallying_soldier_1st.fsb|93984|51CC4ED1E349BEDD8638A4FD9819552077A3AE2A2C1F6EDA83BC991FCF82FBB9|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int100_rallying_soldier_2.fev|2824|3F5AFE192DCA8A5B4AC1E3EA96902B3F0A6DDAB88687E124CEB773F917F60C72|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int100_rallying_soldier_2.fsb|13568|4FFDEC8C646A755633EE0E63F5AF801FB40320A257C047F37A12DC87449FB44C|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int100_rallying_soldier_3.fev|2824|0E59CB80BB7366CD2FEAD4BE6CAB8D9BFE79C98364C460815D1E54141019B128|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int100_rallying_soldier_3.fsb|22976|2162E48976E5A3C30F9CF767C7A2007E8DE527BB145387CFF14A4585F51B48CF|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int100_rallying_soldier_4.fev|2896|C37B5B65B631692C448D44DDC1B44C142705867F48697EF01D15D8955264811F|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int100_rallying_soldier_4.fsb|27104|69721752340030194E1F25AF1DCF036FCC3996AC0EF59CC2ECDFCFC9543B5E14|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int100_survivor.fev|3559|438AE1E361CDDD3AAFB21243B5CDF67DD4E22379F038FF8CA2DE0C6CBCD333B9|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int100_survivor.fsb|325504|C3606E2962F589F913B28E4707D09649CD3CCA42E805891DC90031F5D98D22D1|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int100_triage_guard.fev|3004|10B7B41E03CC9606EC5C2930B044D242991CFEE8ED4DA265C190626835A7C707|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int100_triage_guard.fsb|86080|1BC95BAF46134ED45B92265C3CC590DD2A1B92B2817A82016B17CE8326A0557F|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int100_withered.fev|3310|ECCF46DA37442B6459DD88C49EE111A6FAF3F1A22DFAE8D3C9E168CD8A849573|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int100_withered.fsb|359872|E2A9483169415A14A045382A321B8A6C7643F711800BBDE4D5D7479F36E5C932|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int100_wounded_soldier.fev|3229|DF701C26B1CFAD1A89AEE0A9B428E32AE644E21D9487193037EFCDAA01D36150|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int100_wounded_soldier.fsb|103168|41FE208540D8529D3ABADDD75611A3F9B1054E76EAE31EDC3585400D364827CC|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int200_anders.fev|5367|2A4EFF948D8C043FC39402651D8BF91AFFC92CBF2CE015214CD48DF6E70FBFA9|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int200_anders.fsb|1394784|3A86CAE209D2E56F873E3B01AEEAF117FA2C83FEE7D17D1040F6F663782F09B3|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int200_bystander_f.fev|3258|611C130A8F4CF35EA4DFB82B081943ED63C6269DA8BB4D6E7BB0D6FAD0966215|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int200_bystander_f.fsb|92832|CB4290EB1312FF9D27ACB37B8BDB0CABF0CDEDB63D5EE376F6EC54EF63F1A27E|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int200_bystander_m.fev|3258|4697ED81E8A78846CFD9092745C2B7569928DD8072B64115A4A58D2F5F0B9463|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int200_bystander_m.fsb|82080|F0CD45878E4164CA4719A3932BA56E57C4A0CEB6E78BDC462934B1F9AEC3E433|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int200_oghren.fev|5847|E4AFF4887DD744108E8FC73F82D7ED2C97DC80242ADE2BCB86927BADC303E439|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int200_oghren.fsb|1779296|E767913C90A951F985CAE1F1C9A89706C097DF44EADEEC3D9DA67466813E31D3|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int200_warden.fev|3884|441190EA45338BF5A71C4D1B7CF9FB434A568840D6C30F0A727A7ADF7445FEF2|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/int200_warden.fsb|644288|BBC5AF2A09EADBE8749BFC0C54EBBB988BB7979B648A0784D56C401D32A8868D|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl100_hangman.fev|2791|272E59A0A79E74EFFB0E7D8BC11C9DA512755B34315BA587DC6DFDBA7609366A|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl100_hangman.fsb|14912|849A9C157E15D3C3876BF8499BAC9842729F2681D5FA938D21A7B4B2C0C87D1A|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl200_jukka.fev|4573|CA271332593D001C6C080409D99E93E0801FB029FF88C8675262F7B1BEA482AA|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl200_jukka.fsb|919584|28636526B8EC8394CF6B53513323A1666A1A2158B8BB37980B6B1A83ECF2A6A4|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl200_oghren_sigrun_banter.fev|3126|A807FE05856D36BD80E9CE44DC822373315FEED1F5E046508892CDDFC6E7A23F|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl200_oghren_sigrun_banter.fsb|126816|831B177AE1A1E443BF70B91F78680649A4A81B3FD69E05AE8933681C86C2752D|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl200_party_kal_hirol.fev|3574|0D3C220BE5A103932220FA309FFEEA5725D1DC5A2D1640BB6C5AB628BA7AA1D6|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl200_party_kal_hirol.fsb|560896|C8BDEDECB4E3B75657ED8085091CBB3A9EFDA00BCC0FE8FDD8C4C5CAFBC5B900|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl300_ap1_abandoned.fev|3010|A930DF4F3E264203EB5647ED6BEA8802E50E1C1EC284C8CBD7D0527AC2CFACED|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl300_ap1_abandoned.fsb|128416|091BBDC6271F9353DB21D83DCE00C758EAD9E9DBB9D7DC4DBC3DFD19912008FE|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl300_ap2_recruitment.fev|3091|025A96B31DF5E63AC90319B167982FD67B2718892EF29E62A99788A76F6EF20F|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl300_ap2_recruitment.fsb|222912|3ABA3F39F4F67AD0C1E4CDFD3EEED43D4F242E274F37B52242DFFE9DA522FFCB|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl300_ap3_runner.fev|2992|7E0D59D499E0D48D74032B8C9098257A720E4A5F34342E90A3D93D451F8E8146|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl300_ap3_runner.fsb|170784|FD55B6CA9393A38A05FE6054F83FFE9025F45EE976D1732631CD4495B16BF218|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl300_ap4_family.fev|3120|B94A31F81F009FB3B9E9E01AB3003E792B739B4A6C6B381777EB768589364924|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl300_ap4_family.fsb|247200|1476269BA97D6503D629E2E99876901DCFDCFA7B7E7CC1FCDEB0A43A10C78A5C|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl300_ap5_speech.fev|3056|17AC698FC4A5364F0361053BE547389CFB973DB4D9325DF2C7B8EC9F0C2A4291|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl300_ap5_speech.fsb|226624|03CF6B262C3E0E5CAE48419B41777686C1902D67FB94D6B5CA7FFA9588874FF2|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl300_ap6_attack.fev|2864|5ADFCE0EADC0AD7E96A485E4A27FB17E0825963E428369FF9007B3AE1D7F9B59|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl300_ap6_attack.fsb|34176|47BBCA6AC9FEDB825390BEC15ACC9C514CF4A950E1E98D46C7C9B80C9A54E702|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl300_ap8_slaughter.fev|2809|BEFA5EF4C5FF785D915CB51F55BBD5D6FADB1C960D295109461572FA99B8414A|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl300_ap8_slaughter.fsb|44480|CE790847C7FAFE64F95C6D61CCD5C7A17535CB9051427CFFAC88F3D696EB4A65|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl300_disciple_scout.fev|2812|E09B634DACAA80F76A1040FA9D7050B2A2B967A27DDDE9415F7ABA11372E78F1|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl300_disciple_scout.fsb|50208|B5C9056CA3D992AB0A11D6CD355E92424F549F3761A772BEADCC0DDE1C2BE213|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl300_party_ghosts.fev|3136|46A13649543BCDAADF0304D2B894EA22991153CDEA9B2A1D51CFAB99ED6E5D42|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl300_party_ghosts.fsb|275104|EB01980C0704A0AD842E2B1D6D6FB16C0ADD0A0C2A6B5FFD9E058559F79C6262|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl400_ap7_dailan.fev|2864|F6428F7A460EFB236F5559A8135A3CDC426255601D12749BFE89CE5C21AB028D|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl400_ap7_dailan.fsb|56704|27B32BC137F52C3A49BEF638C43E1CEA6B8169A3BBD2DF0C013EEC453B0B5DC8|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl400_ap7_reaction.fev|3532|A2A3BE0CBA35F60771D9ABC82D384FCCF1884F41F0E3C956C7EEB2969E79C3D3|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl400_ap7_reaction.fsb|638528|02889B93145424CF7F698CFC253D51DF9E68B780700ADA9099B1383503FA1823|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl400_architect_captain.fev|2788|93AC13E4E80064834F66D293277BF9E922ED33FB186EAB6C0F341F111477B4D6|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl400_architect_captain.fsb|44608|9AEBA0274394D3D00BCAC3F64DAB19BB87067F769ACF9D34AB8FB3D9C2D524CD|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl400_steafan.fev|5153|2365D1CC430DC285A265FBB623BBC0AA1141AFEB87AEFD45FDCE8EB15FC531BE|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl400_steafan.fsb|1250176|8192E9151D2F9B48212949B157C9C3672C5B5B66BD495F80AAF113E502FCD60F|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl500_lost.fev|3183|AC9B9901DF785239E15E2E66D8221C7E085DF03EF2343820E6BB71D024668104|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl500_lost.fsb|440800|8637CD45346BF1EE0EA8A172819014B451043914677EC4C1272EB719E1C0D96F|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl500_party_the_lost.fev|3152|BBFC5EC45B567A79865E75112732244287409C7CAB3B806AE860F2881F816341|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltl500_party_the_lost.fsb|235424|5D073056387B9D381052E70513BAD2FCF32CDFDE7A907FE079AE0F3A3BF34A64|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltm200_architect.fev|7333|D488A40CAF9DD165995B65E55522A56BBE36408A70FFFEDB3D040EDCE20466C4|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltm200_architect.fsb|3304032|DEBA300FAC86D6202F77DB51BB9DDCBD9871A600A990AA1129B2B816228D4733|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltm300_mother.fev|5608|6DBCEBBEE09D5772BF220445A25D55812BC7563FFC00712D8DB7C6954E3B4912|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ltm300_mother.fsb|2033344|B75C5EE307E96C9770880B44DB2C604EA0658C6438E1607C3F99DE8D097E35DC|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/rxa200_conspiracy.fev|2800|F7F3061DD85C2F8C8FD747EE36882A43AA6C28F625294B258E2D4538385E47C3|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/rxa200_conspiracy.fsb|20640|BD12750CB4AFF9198BBB750DAE7A7429D65B05C943E059C82FC13786439F19C7|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/rxa210_enc_lillith.fev|3111|18D91311832FB2146AD2BC491822D4C4B3FA4B15C9A52D0652976066468C4E17|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/rxa210_enc_lillith.fsb|114496|4A667F1E05566CF7340CF3ED601D1EC72D5AF0475025009537A1DFF46F6C7CFF|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/rxa220_enc_eileen.fev|2864|8897053FCE4659811734BCF5CC2EB31C803363B3C9C6F79B6AFCC349EA092095|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/rxa220_enc_eileen.fsb|50304|EA41EC7F408F626862FF91DCAC161A006737C7BEC0B292B0D2CA902540E871D3|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/rxa220_enc_hostage.fev|4346|21A36CDE69A7545306325646963B19B46B43E07306522866A2B3E6A47BEF5007|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/rxa220_enc_hostage.fsb|562688|C3A87EDCEF78B21E2A5AD2136B0561604C0CBBA2E32BFA3CB0A8389DC69A8E5A|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_anders.fev|11848|371943CC8E15511E5491D9B935644AC78C1F14B3459CFA85B1F7B318D2C2A0A9|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_anders.fsb|1829792|433658121FB2DB55EEAAD256963C43A557E7F652D01F1017AF102B339D8F45C4|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_banditscavenger_1.fev|4685|9E0A69F40FAE8877C8ABE8EDF5094B4B336F0F9344F19C3D0C2BC6CC6A7F1739|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_banditscavenger_1.fsb|258304|119194DB7A544EFE611F9142A2445478D37D0D95636ABF16F41C9F1ADE855CF6|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_baroness.fev|4754|A56F866F096AF5259D7EAD766ABDD6BFEAD8E84290B370F16675CD9C6FE36395|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_baroness.fsb|349568|9D769B7AEB521DB9196464BF6682815313166E568C76CD999598FE110594C115|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_baroness_demon.fev|4976|270E02ECB904D95760699FBB38CA0526A2D357D90018411E01DC3BAF9F774363|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_baroness_demon.fsb|788224|05E5474B01621E4FE3176201D3F33F9BC2F37DB58F7DE15EDC9B312F359BD871|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_combatbandit_1.fev|4592|A68111C3AAE59FDCD356BBA3B93C2A0085CC3820914551BD435BF2CFE80AA9FB|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_combatbandit_1.fsb|282720|456D41C5468FC0539F199B12D10DA3C93A889425176CF51E82D422C6977968AC|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_combatbandit_2.fev|4656|3F1516C9DD9ED94879DF3A2D720866D1A68EBB934AD6444DF1D3B9DE2E81058E|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_combatbandit_2.fsb|334976|C68F252ED5DDBC766C9AAB788A419F6C2BA144F64C642A4BA166402D88DBCB28|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_crow_assassin.fev|4498|CAC5AA176DEBD07FD93FBD38EBC4F5A08C0842677CF4C28222DA4050357D508C|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_crow_assassin.fsb|253216|D4619266C0F1E332860C5907A4DC39989B9C57AB2F665C573B375B259D28624D|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_esmerelle.fev|4555|D03FB31C90A24FC8EDE3EE2B282DE187A1733962244EF8EA60D7F545DAED29A1|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_esmerelle.fsb|461696|59645FC9900CA65CA50DC22894C245A9077274741E8D17C901A4D3D2B4F4997E|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_ghoul_1.fev|4318|20EA9D07F2DC87A163CBD6880106EFEBBC1FA22A8B64F39235C730844D0FDD84|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_ghoul_1.fsb|239456|FE0CCB316E5EE4CEE6B56F132C2814E95B4881E2686D817815205F796FA6D9F7|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_ghoul_2.fev|4318|5A854F2AD62163C5F15B2B90F4E7CA37C2E46931C970DCD6215AE90CAAAFE83F|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_ghoul_2.fsb|419200|10246FF5AA1D882D6981BBEBA648AADA9501176B90B5594F31084D16627920FD|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_ghoul_3.fev|4375|4E8FBF4DCDFA56F1A72B261F96CBAEE817955BFB1C0D9097E8254202B286E075|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_ghoul_3.fsb|408864|EE357230CB8BF00C16C7334B00F7ECC8A76504DCDA9002F225E45E1ED6513B11|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_herald.fev|4344|6298FA497EC93326FB3F49CAA42F1358CC2137F6343756A3ADA76E738483A7DA|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_herald.fsb|336928|DED5E7749D95AAF916615D4405741B956C08A86335D7DA76454F8C6A1ED7D3E8|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_justice.fev|12070|F5F5F1EFE2FF5841FF1751A600692BA9AFFABDE5D02E456260DA4AC0233F248A|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_justice.fsb|1878976|A31C88F5B103D41CD65895F1191973E7BA77004BF6677CE39401EEE4FCF4CBCC|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_looter_leader.fev|4498|C509738B2E591401249657B1BF49087F9A131ABABF0CFDF18AE8D1B786BCD5A9|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_looter_leader.fsb|270624|5E7B225F19F3D67577095DEB8F83C767991F3BF899107C5949DEF5D84659CAE3|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_ltl300_ap0_cstlss_m1.fev|4778|41A8DEB7DE9DDFD7D31739DDE6AC634DA69B29FD6C653A8FDAA2623FBABC7509|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_ltl300_ap0_cstlss_m1.fsb|318080|E93569B04F6C4C96436B8BB21BCDB39AF0760E948A7D431EBE973982FFF45AC7|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_ltl300_ap0_cstlss_m2.fev|4778|3E898953E0DD12EBD5428DDA4B27B4BD6544FD841D84DCE84A346D4BBC553C5E|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_ltl300_ap0_cstlss_m2.fsb|299872|E7765552C764BBD7DFA6071851FDFB2E9D0AC28716D840783B30558D4AFF228A|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_ltl300_ap0_cstlss_m3.fev|4708|D8C38DD6811C120FE4DF6CCBC8FAE1F5BF8129D6A0685DE2080CDECC9D74D1D8|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_ltl300_ap0_cstlss_m3.fsb|293504|9663D80690C9DA350E0FCBBFD59DC08C510531A9B401F3A2A50821941B84BB52|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_ltl300_ap4_mother.fev|4618|DEAA2E3CFD9FD753DA3DE00EB241F68EC1BD62B4CD7E107FE9CDE28847F67A54|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_ltl300_ap4_mother.fsb|318368|20D24B3664DDFB435706C603DF5DD8A467566C8CD612924DA98504B07B3C7DC1|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_ltl300_dscpl_scout.fev|4648|701C766858CBD93EE3367DB8EC971FD31FF91029B35EE9CF69F5353693516F30|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_ltl300_dscpl_scout.fsb|335616|E22DA0E80FB889CE3ECB97A19C3D34A0D2404972F236FF1FA3CEF64C3D207CBD|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_ltl500_lost.fev|4499|0EC8A47C0808215E2919A8F6758AC58D59C785DB0D84A6D8B1D572BBC5D8175E|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_ltl500_lost.fsb|508256|17BC07C1D82DA70868A7E4C59209B1EA1EC3964146B78C1DA7138A09D1565C58|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_mhairi.fev|9048|1F190D055AD50499A7C9E055735715F1398FE00F4D969BB0990F32F8EF40621E|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_mhairi.fsb|937056|C1C77F3D6A62204FF955E38268DE010FB0EDEE85761757162F9F372E5F55174A|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_nathaniel.fev|12343|B6F4F069363EC8BE8942E1E5E44EF658EB8535C716F9E9EA48A0CE89B388EC0C|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_nathaniel.fsb|1614464|02E54C9D46B0920F5C2E3966ABA3DE077CD52C314774AC21CB41144A0DA751AE|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_sigrun.fev|11624|ACBE26D69AEAA04BFD66FB2208388A7D43D1CEBD153AF79028EAD258F74D76A1|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_sigrun.fsb|1511296|625E86A8219D2CBB25B8A3E750EB6FF8E0F543DF031D6FC69FFBF7CA97D691B0|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_temmerly.fev|4348|5D3E7428C7C482293B5431B950C5D68A47221E9684A5CB7B2946753360EEF48E|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_temmerly.fsb|502816|481ACF5C2F5ED39FB0C1C6DC0E21F243A35C4AD3D98F757A88483F8F326A7388|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_the_first.fev|4555|FBFD924FFB97E45CE07E86F00C2DF91817AA69FC800779D3A7105061F7468F3C|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_the_first.fsb|388512|B6D82AD63C266A7EEA993CCCCB7DF9F865D1EF0BFD30C13C11114CE901A3AAE4|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_vampire.fev|4432|5C68FEC313142423F731A6C7F4AF47187613554865486E9EAAD66FB063437591|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_vampire.fsb|415328|CA317C337AD713AE06BB0C57EDCFFB440A24F31828143B56E63E016DEFED73EB|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_varel.fev|4258|6BE54945AA0D3F1B52C9AC69AD77DD5A6924E52B752DF351325EEDDF4A813928|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_varel.fsb|405056|82AA8A0570E307D54DFB0B5259DCB539572A0570F675F19FBA444DC647C4888F|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_velanna.fev|12241|548F3BE8705BFA5EE7243491AB74B4956D02EE0C9ACA7C332AB48A299C01DE74|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_velanna.fsb|1795488|0D824A2FD54FDD7F7ABEE5B939A555D095EB9F09E439DCF318D0ACCDD6F60FE4|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_villager_female1.fev|4588|1E909456762B96E99C83B28D846B532076FF0053A250A6C9F3B2115B28E344BB|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_villager_female1.fsb|172832|D829CAFD052504A950A443E80FDE5C6EF8C6CD42F38BA43C37E97DD617354814|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_villager_male1.fev|4528|EC05EA26775DC9A2DCED82EF4BAA24B9547DE6FEBCDB23C7372FE2F88F7FFFAE|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_villager_male1.fsb|220224|9E0C4283152C9D451B01DE88F96C7020DFB06C2D9335BCF812B8E5B38E6A155B|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_villager_male2.fev|4720|7DA573985AC1496384406AC383BE720661190BED4FE6A032E22CE90A780015DD|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_villager_male2.fsb|360960|2FCF2626782B14485734AFDE9605C9CC012E7B61680E4DDE92E003BF4FF447A8|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_withered.fev|4464|097AEBCB15628F5F48A6836FB449AC54027670A72CAD100D1049B77F0FD31C7D|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/ss_withered.fsb|505664|45991F79D6D007056A0A3B2BF247D7998FDE92C69156B5CC3ECE077B5437193E|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb100_baroness_demon.fev|3424|A32A71EF4C948F211AFA6CB6837BE50F50C38896A40FEF0428BC503CE34F4C6F|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb100_baroness_demon.fsb|495840|853A624CC34ECE550D10C87544B3C4CAC8D58679C15060B346E55C08A4F9EA59|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb100_party_children.fev|3900|EACAEBB79676F734EC69DCDCF3CE08CC159BBADA8257B952A71D16D956FA074F|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb100_party_children.fsb|433280|7D7D374CBD4D76AD3534B70601EBDF68FD4613C1E360760C7584119B74824C81|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb100_party_darkspawn.fev|3436|E8A0D3BA95CE407AC04DAE8344128F05913C4FE45AD43C376492D5576A4E9347|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb100_party_darkspawn.fsb|243552|B5A2CF4A469C01E1EB48CC78EDBB0AD22999F13FC6D14AE29ED5853F5B78DF0E|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb100_party_entrance.fev|3084|2A69E58A5ACC194A6885EE2BAFB79877358AE401F6D40FA6F85C1672B6832738|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb100_party_entrance.fsb|187616|D0DCF53B5BB21C1837EA9633A7BD5DF8BB847321EABE6791FAC0E81D125327FD|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb100_party_veil.fev|3056|8CF5297879CC4E78F72B291A856249CC63B4612FB75D1202DD2708494B712E84|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb100_party_veil.fsb|197696|0E33E8147321EECEDBAA187F94544E4991DEE84F32280F48B171A15493EA27FE|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb100_the_first.fev|3999|D118397A627C10A44550719FDD8A942B012025CD47BCCC1AC91854600A8001A0|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb100_the_first.fsb|1029184|336044C382C74D7B75E7F2D51AB84EF34A6F16299F950262ED3F82A1AC85BF3B|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_baroness.fev|10316|DC7DCBF1F9095F99B298EE251BD7B957EDBCE21C70B83A834CB9E305A82CCB0D|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_baroness.fsb|5118496|15AD8B6F13B27D229ED6521A777025781C828A3827C358FCA71975DD3FFD0997|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_doorman.fev|4499|C577BBBCBB39FB0A07651569B60693A66C33A3B73F8D8F182761CA0DF6771E5B|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_doorman.fsb|819104|91D7606158A035436A8BB30F42AE7CA771B10049D2C0579497E8595A1BD98933|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_ghost_1.fev|2974|6C707BDF2EEA590C2AADAA656079984902B9880ACAC3E4EF3D84CFDB516CBC11|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_ghost_1.fsb|128768|6D66B69FABFCC5DD24820A965ED0F5216891F4681D4816072E8FAEE730DDE022|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_ghost_2.fev|2974|83CF6BA8FC92911A2E297C8BC70438AE86F0B25344D91D61D130C33F841B51DE|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_ghost_2.fsb|122368|EEF8C94F7C1B8723D3E2CF0ACCE211EB1B15AFBC499D2213119814A6C51CB498|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_ghost_3.fev|3096|4A43E05DA02CED1DB2943BF85A59E4893971A86ECCE913D08EC89E586AB5E740|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_ghost_3.fsb|148448|09D121CA115C242418B0F70A9E3F2D7FAF2C0CCEDF4D4F4396353499E72AD950|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_ghost_4.fev|2852|B07AF78AF2C0CA23111B70AF74087E4F3B381573A261827590F1E5A8B0345436|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_ghost_4.fsb|18048|C43D31337C20DFB8AA7BB7D52210F71FDCB997EB283EF3F2321E9F5F3EAAEE0B|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_ghost_5.fev|2852|0B31A6930DA12E024D3E17D2745F539434A3A86C0121867B741E893895C39314|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_ghost_5.fsb|20416|17789465C76A904A86079774EAEC477C397C7DE9227457341D18427B478E2812|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_ghost_burn_1.fev|2938|81C7BA61999A49D54446A4D3BC5F07CF6DC4D7ADD5C7A43DE19387893C448DAE|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_ghost_burn_1.fsb|34240|05676BBF6A94FD5577E0F8C173AFD493A8ECB218D0C47D23460B76B0A27F7BDE|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_ghost_burn_2.fev|2938|14159963FC1B9F1BD311CC0A9CF12ED5788C87518CF53C205020327787F55B18|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_ghost_burn_2.fsb|31552|5DD7065E4565C9315925EF203002543D5EED9A3A345EC16EC501C16D3C06DD74|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_ghost_burn_3.fev|2938|3A358781CBE1BD83B0B97CB0917A38FB778061DE568D31C2B193DA141B6CE8F5|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_ghost_burn_3.fsb|33600|22F5DE54B202D0E78A6B013C26953480494995D34A8FA419EE3316EAD6F93C6C|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_ghost_burn_4.fev|2938|F0F9D00AE66F22D1308F2052A08BF2FF915C08BD8BE6665708D4A2E3262F1EDE|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_ghost_burn_4.fsb|34592|AB7BD06EC1C6EEBBAE858D4E12892DC25BDBEE744AB0BB2FE9FDD173F63F4AA2|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_ghost_corner.fev|3004|7308CD4DDD882FFCFA03B87F5482F569D3E190F294F1342DDBDF503B0024194F|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_ghost_corner.fsb|49824|E67580BC384FA6422491636F3153E7F04390848FA1DF790BB77ADFF02B140C22|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_justice_fade.fev|9125|59ED3A0B25B597C5A99AF8A02DD378B676E78D90A397F5180DAFE3E6F384AF93|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_justice_fade.fsb|4352704|BFE9A26E4D8FFFCADB6648A5429A94FA402BA26C859FA0DC778646B4C5C31D73|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_party_first.fev|3063|763A31CA9951FB91A46187033B8134819503881E93E9D3639627F4F17C5E140A|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_party_first.fsb|210144|56EA6D638A9F55439FB99EFCD7A42BAF62336023C396690E80CE59E24E9C8E1D|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_party_path.fev|3056|DCC84C0D4BC2ABFFBF55F60A31E4DA8762E129954F44BDA3FF01C23AFFEFC5A4|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_party_path.fsb|171168|D37171A7844A54B314D4ECE1387C588CE4DA5296862F6C5AA5871FA7BA364C79|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_vampire.fev|4378|C2A0835FFD8A2220B1E2552B587BCEC6ED67C845EC2B9EB7496F9B06D376F500|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_vampire.fsb|1171232|614310A959F828CC895DD1B9FF97B9C1F4B68691653EC8653907B7F1EEEE9D41|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_villager_watch_1.fev|3327|D68D8E0D70AD20CE1E88262C6C65C13910CB9385EF346717FA9736D8B02825F5|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_villager_watch_1.fsb|287584|ACC4CC1D297942EE61BA662BB69AFD4C7ACF872AEBD10357F268B44D19D2C6D6|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_villager_watch_2.fev|2818|1891EF48A5A216001BE674AC30F16883500BEBD3FBE0E8EE30108A7BEADCC981|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/stb200_villager_watch_2.fsb|46496|95540B39584EB2D3AC60187BE23A15703FB92FC852E5655557821374381D2496|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp100_banditscavengers.fev|2924|CE827B96974353532362593637069A63802E98F8F202CE3AF7F6C0FC48711167|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp100_banditscavengers.fsb|64256|77DCDA67AC90FC561C9311D73F0D26B98CBCC0D10A9854FA3E6B9D84B658E13B|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp100_banditsylvan.fev|2806|25B678A6D43F12720509EA98D6EBCF2C750092A98C703D398334F36532DD3231|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp100_banditsylvan.fsb|20640|E854D4BA5698471B78DCEDE2CE086BC82C9C1C603E10EDBA7349509BC2BA557F|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp100_barb_peace.fev|4843|26455B6AD6D3E89B46087EEB45236B5775969600A476F722579FD35AC502DEFD|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp100_barb_peace.fsb|985472|0F80FB3BC8334CBA3F99DEB3714493693306329403B6621551C5CD53A386B56A|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp100_barb_war.fev|5381|B8144C6EC97682AA32C05918A1C1BE059C28E16C2521A3B89AFAE84A9C6F3C6C|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp100_barb_war.fsb|2203008|E2E0476E0DFB53497CFBDAE9FEFD118138C5036C7B459F2692EE91206AB897DA|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp100_camptrig.fev|3414|2EEE23BC127E2C8ADC80CCAFF91E21AAD4492AD434DA1397F6453F633ECE6DF8|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp100_camptrig.fsb|491552|92028E36C99FC4B9A7CE6CA755D3751C9FEF3292522272EB071F90B8863257C9|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp100_caravantrig.fev|3063|60EDDCBBC2E62763D128E274DDA94BB467AE249B9399DDAA34A29D77A5A63356|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp100_caravantrig.fsb|184288|A6D7735800598E1573557A8C3C266830821EA86C9A2925A18190D62307E60574|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp100_corpsetrig.fev|3184|F62113E8003EFC49F6F90742C4B682655EA4F5D39095174D540D2B7579613004|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp100_corpsetrig.fsb|306720|82811EBF8C3AC2E8F03EBCFBE52B71F6EF53E0A9CAD797C4BE205A0C597EFBC9|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp100_firstscavenger.fev|2812|258BE0A346CEF09D859B66AB2369BC66D8BBA5D2196461B702FB9010742103C2|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp100_firstscavenger.fsb|6176|86C8A448A85B00F9F8B84F11E461D1DED598A75C0BE93D07BDE5F330F2628612|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp100_ines.fev|5334|1EE78DF6399C4231BC27A31A1717D1A04BB8B3217B4D79A7B46FE7341F9C6309|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp100_ines.fsb|2251904|D27431C006133184175DDED63C3B4504C9EE9DB2D4C3E1E9300157454E1B2905|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp100_survivor.fev|4240|E2386F306EAD33D1AAD59DE3AC1A9BD6E9DC604185E885564D79A3E43B73F46F|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp100_survivor.fsb|1312000|2B6C88D87E4FFC0C6D355231A6A1281A7EC97169B09203F6C0F654C023A37FCD|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp100_velannafirstmeet.fev|5304|CE79E5CA434A8E93F31B96BE2318ED2BED3F67ECC25A4D7113E356F2D48CD0C4|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp100_velannafirstmeet.fsb|1288672|9FA6C60C8DB950AE7475216E55890730E42EECC8E24B004C5BEC0146742A318A|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp200_architect_escapes.fev|4312|9AE18DDFE0B2BE602A1EB9C5DD8E9978390E2DB346F367F29900B786DC7CDC33|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp200_architect_escapes.fsb|739520|05E2DBEEEBF181C97928582B1A41CFC7FDA94D4557C4860C2A5FD51011B4FA93|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp200_architect_scene.fev|3091|F9690C1DB53CCF40102B4B8A9D1902D00A25F06DD035EE18AF1E23A66D460673|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp200_architect_scene.fsb|158080|6A4174F92F9D5C441B5BABEF7246A85A13A0F27F660FBFE70F8BF7A323C01F5D|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp200_keenan.fev|4211|77B3FBDA9776A1802EED9022822E1CF56A71A161A5124DF75D93925F8F37418C|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp200_keenan.fsb|863392|D1860D14CB88799CD61C9105E7C948B2992C7114843A91EF37DCF307F26D2F36|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp200_merchant.fev|4141|71E1BB12FCFC6CD9707EF5D34F01B8801FBC2B7909F73E3E20B22C7CDFA528C6|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp200_merchant.fsb|720096|080B79E2787CF10A2DFB1F2FE488EAB578555F67D10DCC77F4012709C27D3FCC|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp200_seranni.fev|5005|BD09082A7A5D8B0F814BC84DBB83DCC653CEC4480371CD1FB4752E1DC3867AE9|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp200_seranni.fsb|1120416|6D7B7D133F7DCDA85CBEBE21F70B7BAF2CC7B4E071E78ED5855724F1233418F5|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp200_stolengearfound.fev|3281|C2FBA89A4A37E5D3EEE5181E04419CD926761DDBDA7CC3EFD5E8D6C8418270A8|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp200_stolengearfound.fsb|316960|12DC874B05ACC5EAAA6D6671B709C0FD465685035EE3D2FB7762BC3236CEFA8D|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp_nida.fev|3581|B3C32E731CC6066A40E74674D412194DCFEDBE03131C55A50343E27A687DB6C5|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/trp_nida.fsb|395264|0099F00A2A8BDB4552D782068A48477567AD9E952088C367944E044EC533AAC0|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk100_amb_gossip.fev|3888|7A77B2344BD4620DF997DDCF10C6E77A6E29246F7FDFB4C13748D46527373247|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk100_amb_gossip.fsb|432704|06E52FBDA1F24CC2842E117B683447E81F3376FC97CC73C625C2D2C97625CB08|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk100_amb_soldier_f.fev|3479|DECDFC56407A415B78111B22D045CD7EFFD73BC256D825DCC7A6D6C022666146|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk100_amb_soldier_f.fsb|278208|C6B6116991B2870ACF3C652CD23EF9EFC1B04FFF468D83D2CCB181A5E843BD27|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk100_amb_soldier_m.fev|3479|CD271DEBD96CDBFA93D97A3CF9D6E7BD078D9C7D8E7989AB1113D301BC5E4750|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk100_amb_soldier_m.fsb|231552|B873C18F787DC42791D6DD029C39A1F16236C5957B5C44A11A8EF4D504B4B1C9|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk100_dworkin.fev|6090|609FAB4B22AD15490988E4AFC33CAF7D7859CD70738246954CBB83722AE6420E|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk100_dworkin.fsb|1525760|B4D39FF751F2BA563012F619EDED8AE4CB1A6271495C5F645211DD50F21716E2|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk100_herren.fev|4899|703F96B2083ABC3F2B7D10362CE2B230D137825145ACF5444D0218DCCD36008A|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk100_herren.fsb|1142464|EAB244323EC4F4644E27B132755CFD871BAF0FF4938390F377E602C8526F3C4C|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk100_merchant.fev|3290|3C427244AF28FDEB40A2B0B3F8CE10B2BC7B17CEABF195A0ED12F97E1B1DB303|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk100_merchant.fsb|220224|0CC7572597FB3D430EF3682DB994F1FB84124FD11AD6B70BDC3677A3DE72E6AD|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk100_private.fev|3506|20545AEB17308D402E99C1AA948BA0F50D01D122161F63D15CA17432E8504DEE|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk100_private.fsb|287840|B7AFE27160A50EEB340E2953721F0818577C78359AD52B5BD83A6C92F810D73B|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk100_riot_scene.fev|6320|6868002AC59EB4828EE6001A00F3CB0C7750F847DEA86303F7385CB1D91CFCA0|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk100_riot_scene.fsb|1039744|21C6A9BB8A14258BC1C15CE1591FC3A177D608CAC3A78413CA12F556A7E0E001|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk100_sgt_maverlies.fev|7013|D563F0DE5AED449ED8426226AA77CF214AA615895D727E7B1C6C48113CF80B16|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk100_sgt_maverlies.fsb|1543552|A0E2D593BC2DC9603F594666EBC3C050917FEB3BA47F571ED864B4EB65315D99|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk100_voldrik.fev|4970|D5CB4F3996A8E1F6B8F126B0B93033102F123F1CB1FB9D86147D353C131CA990|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk100_voldrik.fsb|1379232|A30FDFEDBCDADE5514EF61EBFE04CF72B94AECAFB70E1B6EE833EAFE7E76D8E6|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk100_wade.fev|5259|2F8C6177241CDB91076E45B21237385E901A5E6B0D5CB0CB78F284A84A2AA243|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk100_wade.fsb|1400928|B1CB1496905983633792B041831B99B4F79E40495587E5E19CEC551F086CDA81|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_alec.fev|2782|9FFE6664C23F58051D431D74F33E7949D01236117EE665E766D8BFA3576F826B|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_alec.fsb|31392|3AFE78B8A375D42808EE5AD2030A401EC8B9C5D0EF12AFC1D4D17D4D947B8CB6|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_cs_assassination.fev|3308|9D856BF499C9C96DC20B7E088038EAEC2C4A0B62C08DA1CCC09DEF561F23DFBB|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_cs_assassination.fsb|156352|24110A61FE740040B36415F28D588B121453CA3E1885C34A59DE434FE3F1F58A|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_cut_joining1.fev|3994|6D9459A0B3807569AF3D3C18EA641098A6CFBF57BF65F782F55D4BDC52ED8647|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_cut_joining1.fsb|520832|144E057544AF625AA94DB8F2DFA8007076A03293CE53F2F745DC5CC952DA9C34|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_enchanter.fev|3112|A2FBBF3E6E2D2F534DED9CAA7FB397CFD2591A99770D70CCBC3758E41E194ACB|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_enchanter.fsb|99008|DFB3885540F535F852552214621C4D5E115F500B0BD4B47969270A59F07B65C7|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_garevel.fev|6469|742BAAD8D2DB9FA2AE12BC283CEC6738717404F8D6CF0DBE26121F89E8BE692F|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_garevel.fsb|2006528|B984F87250A8E2DB8E3B4C8C9244F5B7610FA3D6BCF9569FA0714FFBA9732D14|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_joining_nathaniel.fev|2963|8EEC33B9EFF1985E90DF695E0276AF3F4F9F5FD569F75DED9605D90F00652326|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_joining_nathaniel.fsb|92032|1758624A09CE1B98C0938ED9465B2D9732E95C5A244E753117B9C02B67542A14|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_joining_sigrun.fev|2948|8410BC9B773C243AABA3B07D5017EE4185ED655714EA9E34226A9F858898A3D7|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_joining_sigrun.fsb|99744|653F51FC52734AC3B2AD6FDB3E4B389BA441193896C571B1C6804D75A7C0B546|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_joining_velanna.fev|2953|258251FC9CC005FFA933CE2EB72A30611B0406537AEE31C2108E2D5424A34057|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_joining_velanna.fsb|63808|40CBC0ADCF37AF3EA7F8417AB5F794B48AB294B5D049B54D1AD9350109CD3981|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_kitten.fev|2756|63AFB986048A7DDAB8E75E150072F07947BF7A874E54957B0AA19C91EAE4D40D|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_kitten.fsb|15040|1C72C334EC827FDC18DF086027C7056146A10A99DFFD4E1121361DC98DEED8C4|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_loghain.fev|4377|AE332B8217B6B6F6701DB6F81C908B7EC7CA80428E2E35029ED7CF33DF5E6EE9|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_loghain.fsb|940960|F69E706B9491654E5950FFB6AF99A1B6F040EA28C9329F95FB42E9138F78C774|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_noble_city.fev|3359|57BA15CA5F5F1DC228A39F38E14A304131A653354D5664877D1D3E95C49C20ED|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_noble_city.fsb|335584|C51842ABB8014CF63FCEE7363CF39583893F2E89C9CE620197D2CAF1E235A948|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_noble_farmer.fev|3779|5D47EB23AA46C7D0BFDB6847D9BC9F09389DDD09F0FD382BD515F1E53D1BC903|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_noble_farmer.fsb|458080|3178390C34E947ADE83BFD81AC70D12ECD4BF9A9E6E9107B250E7C1C566AFEAA|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_noble_orlais_hater.fev|3959|DF9A4653DDF9EB808A88967D0B5720336DEAFD798D124864DD7E9082974AE8F2|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_noble_orlais_hater.fsb|395040|E50169EDE02F3F5BDE6ECD3F5883E7AFF4B29108C75631A9A361581B39D9F2CD|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_noble_pro_pc.fev|4043|25612BC5F13B8BC4B6262B400A9D5C69D8905736D2F0F2D295CA5598F6345524|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_noble_pro_pc.fsb|558176|7316DE051C812F15E121E52A9E214AEE385862D6360FC195E3985280D6BE7E8D|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_seneschal_varel.fev|17891|35A7DF5F99F5B90037AFAF895A738B7EA8CFAED086F404F0C378AB47745CC89F|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_seneschal_varel.fsb|6616416|1EE7DE97CB4360A0940FB9E4594A61714FEA6A11E70C0EF5316ECBBA6EDDC91F|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_woolsey.fev|4743|B92501A6E66D39186E27DC77E0B7F107DC7BCFA5D1F9BCA26740E18016C9515A|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk210_woolsey.fsb|1221984|C7D45754B76DFFF88EC403C2B004725B0835E8F4781EFAD259702DFE19F27CF2|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk220_cell_guard.fev|5040|697177649172649DDDF2761CE6F945F8B81952B8A51530C462E509E86A12057B|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk220_cell_guard.fsb|875840|FEE51C80C0571B9973FB610200A682DB2B5AE442642C28A99E58922D9A394B69|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk310_dog.fev|2779|486CAC387ED7649AB6618AFA53242C8C820711E64B8CF8464774A6DB18F7F651|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk310_dog.fsb|37088|DBB510055FC6FEC2FD5666988AF250A6F75B961B9CD3DBB1C38A3F1CF12BFD58|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk310_prisoner.fev|3025|6610B9B606F1C2EF5F753B5E5F4E93693E17E039862EADBDE922040396E05D08|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk310_prisoner.fsb|125792|0B4F96753308AF6B403A2F8843D767F5ECB32AC7AF1AC9B22CC2DB3CAA9CBE3A|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk310_prisoner_barks.fev|2948|8326120D024AEBF702F61503FD0F4761490F572FE4F06C2AEF43573C6A047CE8|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk310_prisoner_barks.fsb|66176|3E22B6F6F0EFEB52415A9590F87D8734BA11DD4B98671D0DA02DEF81232F8924|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk320_adria.fev|3198|8BD440F80DE288F9FFBCD95A2EE686AA1B967607D28CF6FE7D66DFF72E95D9FA|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk320_adria.fsb|261856|B5B88541D5430743D5B9272D7E2CE0391E654332B3595EF9D93C96DA674DD436|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_basement_bark.fev|3173|4774E01B698E6843909F4B96A9D5C681585EA278F9EF6CCF6A333BEA8B93C310|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_basement_bark.fsb|87328|0D7D85BD8F412E96B562EE0516221F27D99A9C6AA19D0EC240FC2FA3DBDDFD8F|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_bombardier.fev|3350|3E623350E3B71CE1E25C522C1A650DF57C3B80BFD6F5ADB9A6D2C57BA6712703|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_bombardier.fsb|164576|E40B1B31F0C4E8E18078F9BAB2B2DFAFE2F615CE63D8BCA6E5D13A05DC0AF506|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_children_food_a.fev|3045|F271A8470FC5F94B304E3905B0D5054747D570117EB89C89559E24ABA6C963F3|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_children_food_a.fsb|47840|C031F6A1005EEFC1B3BD8AB2B1AFCE832E896FDB06001AD355BDF64A7261FD02|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_children_food_b.fev|3045|F3B22E01D3C223FAFA134848ACA2A9C7F7827152A5D75FC21E2777A1CD768760|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_children_food_b.fsb|19616|1EE8F0D2EFD4CBD5DD4C75325A9A39D7F7447B41EF1E9D44B1418D56F877E729|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_garevel.fev|5968|08CA067A5464F03912DA3A2FCD51AB545FA058F768297F0D308045A93617185F|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_garevel.fsb|158048|FCEF14FBF6D049F9F78AB5E785BEA8946C611F96BEACF2093F169AC0D8EB5D0B|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_herald.fev|3227|A3D178B1D0BDCB47A491C3F9DD7ADB1A5AE7CDF67B4B4CD5EA51EC12A9316C2D|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_herald.fsb|305216|D821A486F9A49F4F783A750D8E7DD5E154C9FCB9E06FEF18957CE14CBF552F96|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_keep_defender_a.fev|3321|D53C676719B6279BF0D1E8A54CADF596DD8EF8FEB48D32411B83583CE76C2B7D|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_keep_defender_a.fsb|66368|BE9D55A785859DF5764183AA3C0D14161421694855490D0C0C2F37E01D8E070D|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_keep_defender_b.fev|3390|BFAD1566BD9EA9E0F430425C699F875D5472C037AF0FB47898E39C31BCC58BA1|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_keep_defender_b.fsb|111456|26A0A6C11AB170B5933E12B44BBBC24E6727147E062B0F76E91FFF5139BC9071|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_medic.fev|2945|6C3CD4EF9F581E0DC03B3C3E7EAC62433C375DA5A8AE6FC95931F77F3A572DD8|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_medic.fsb|52512|DA92D67601D981B6B3D9895D70A11FFB8D05EE535745B03B9FF0621BD5290321|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_ser_derren.fev|2800|87CD416002C0370B6CB94FEAFDF24F25C85D63F65A95231761FFAB8D3EE434B1|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_ser_derren.fsb|16928|D01D9E93C314C29324EA6CFF8458BCC73382ACFE0F91E0D5C4BE2F47E75C7631|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_shouts_a.fev|3272|E0C18FEAE54194412F913B133EF950AF464295F73714A6C87D078E77CBBA6F10|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_shouts_a.fsb|70368|DB8A0AD27AD3BC1AAAF609893645B02A08CB925EFB8A920289BB551DD9DAC724|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_shouts_b.fev|3086|2ADA714CB66637F79AAC18FE31AE418C6DF086A92013E3548524D50AF9B6AF58|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_shouts_b.fsb|42240|2F48CD2012B20ECD9E86369104F7AC69116D76D84EB5E48D14AB27F0F0C22F5F|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_shouts_c.fev|5686|D56B32A20F62954D539999CFCDDB8A50D573DB367B5D9056D164297B4440C3A5|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_shouts_c.fsb|116320|A595AD75F57E83BFDF2936820A622B7734B47663EC0B89F49EC2E196D222B634|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_siege_cutscenes.fev|2884|38DA933EC72171602EF426BB8B7EBB7A8E77DDE35A65A19062401F83D3BCDD6C|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_siege_cutscenes.fsb|61056|BAEC2497DAE4A8ED796E270759DA95403CD091907233332FFB158C22065FB7FF|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_siege_intro.fev|5802|5D37190D9E1D11BF03DD5E70723B005B4D1CCCB8E022A506CECCBAA0C5834AF6|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_siege_intro.fsb|1516288|D2084F9D29BCCC9248A9045EC7E96EAF190798F81331E19CC6C67D63EC214042|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_siege_over.fev|3528|32BBF343189D5F9BDE4AE5F26FBE3886DD39F604032C37C3F42C266F173DD778|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_siege_over.fsb|478400|86CF02349E5CA8775411EBF62A12BF5FCA4F833CF776A96CD37B45682629D6BD|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_sniper.fev|3088|4CE0A469B424B7F6B02F097CAED0194DBF306D942E7A67F5EF11947A3AA3369A|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_sniper.fsb|122912|7B829605B1290F7CF8A7BEB91B25282A55D8FEC825970455CCACC68D085CAAC9|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_varel.fev|3299|88AC974785114440668ACA0778947EFE7824B932D6E7F8C504C4F438C94DF7C0|voice
+addins/dao_prc_ep_1/module/audio/vo/ru-ru/vo/vgk400_varel.fsb|247264|C7E95CAB1291C4D4F4C7A9B7DACA884C3BD7C042EC170FF80F7ED5E63C79C0C7|voice
+addins/dao_prc_ep_1/module/data/talktables/dao_prc_ep_1_ru-ru.tlk|1389032|99F7A3DE81BB6EF1B81193CC2708E3D84F868B125D855193AC896BF21EB7629C|text
+addins/dao_prc_ep_1/module/data/talktables/dao_prc_ep_1_ru-ru_f.tlk|55484|8A97E4E2E1E0A33A5ADED0B8884795F1266ADEC4C4D9A3EB9A37599678C37E1E|text
+docs/EP1_Awakening_Readme_ru.txt|9727|B019A715AB13C8F50DA078E6C4B650FB4EF544F9C331F4AA153CD68062FC06B9|documentation-not-installed
+docs/EP1_EULA_ru.rtf|69130|E4AD45E254D46BA7168AE12CDFA32D32AB150CC3536A47EB6E6CEC7D6BC896B1|documentation-not-installed
+docs/eula_ru.rtf|70001|A30EF6DBE89EC3E065CF9650B7DD615A863C5DB1DD6CEF3E2D247F216149A05E|documentation-not-installed
+docs/PatchNotes_ru.txt|9471|7A0B5DDC7016BB73222D3E46963E8065DC0AEC4117D7C1368C5D476BC9BE8CD9|documentation-not-installed
+docs/readme_ru.txt|33481|40E315398D2D86ADDD93417B505A941D6F6AF15BDADBEBD468B536B4D436F6C4|documentation-not-installed
+modules/single player/audio/vo/ru-ru/facialanimations/modulefacialanimations.erf|672589426|438D2D92BE29E48633FA0F880272CE6C90BC27078EEE8BC1BE70BBF46A90E95D|voice
+modules/single player/audio/vo/ru-ru/vo/alistair_main.fev|89013|4461A173F72374197B95B23755566364DFEAF18B3971487EF55326F2631983B8|voice
+modules/single player/audio/vo/ru-ru/vo/alistair_main.fsb|46348256|0BC23D3C8A9B08634C93E273D9D3A412F2B4B9CB65FEF224D6973D3A44BFF484|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_alistair_origin.fev|8209|DB96D7B62BB703F18FAEDB5BEE39AEDF21D76DEBCFADD8FF8381EE35C29384A2|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_alistair_origin.fsb|2859456|29E1F1F5E4A5F9A02B7360A3B2EC59E3905B90BACCE6E902E1489BA77CA70AD3|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_despmerch.fev|3566|6556DC70A0F4602505FA076C6BC5CBF7ED2887DC08C6BD3FC10102E91A315175|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_despmerch.fsb|447328|2D6C129D16921FDA4412CB4D6B16F40CE735FB077B031D5224B7CEDF11EB8A8D|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_doomsayer.fev|4021|BC7FAFCE077A739BF493B4BFB953F28EE7B828372C594D311BE4C164EC058E21|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_doomsayer.fsb|725216|7F5F247C6C50A147DE60ED77B8110CE8C134F54FC157B394CA0EBB36D7BEDEA7|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_gravedigger.fev|3010|22BD5FD35400A843FF2FC8BD4A7855DD063CB32DC1C20AFB77D7871B6759DEB5|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_gravedigger.fsb|143680|DE0AE451409E4A98C931E601DBA5F887A73D0BAD3A456ADAADFF367CC2E49F95|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_grimguard.fev|2998|83CA56199B6E2AAD729CDBD02660FBABD75B4DE3D6E61111F42ACA6C4688C473|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_grimguard.fsb|161920|16CF7EED46CAD3B0D7BE2372588450FEF07BC89099B7A43AA3D128CFBC147631|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_isolde.fev|27836|46A209DF50A8B0E7023A442E0CE0EF62D6F1975A76E11D722A60A8F34DCBDB78|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_isolde.fsb|8734304|9358257EF68F8FD96CB6F8BC38689661A8DAAC4E19F42A9275325207463C5351|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_knight_1.fev|4703|7C469BFAB2D95A5CB4489C47A7D8F718B3CAD3437E9FD1B40E29D7B4358F0859|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_knight_1.fsb|738144|C423CDFC63AAA8E8568B7E3047B4FAA60770455DB41786E86C2FAEDB1C3D437A|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_knight_2.fev|4208|DF8F74A4DA60BDDEFBE191F14A0FA842BAE1DAAE06544B64EC22EEEAF8FD4332|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_knight_2.fsb|766560|376C0FFC83DA782AFA84E9ADEEC26746330D496F903243B4A3EA3D0D5B349D56|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_knight_3.fev|4848|F718D2E3DF7BD374FBB578ACBAD5CC18D5411C65E6A849F3498F6EFB38645239|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_knight_3.fsb|914304|A91B207BCAB3E407F632B55F5C9E24507A2E4DB3F35A8475A8096AC8C75EFC30|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_militia_1.fev|4801|B367D8BED8D032C450B063873F6E7FBE275A751F08A749BA7B2ABAB059D7EF2F|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_militia_1.fsb|785792|D8AA9F5094F01F456AA59BF1F7F7A23C460FB26DC70FEF055FE47B3409F7322F|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_militia_2.fev|4623|6A5A83B1EFB9B085A9B9F6E1E5E0DF1B68B0180EC68E58F35E2DDBB58D5E67DF|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_militia_2.fsb|621088|A23F097338D90AA26DA5D06BCB34E6813CDE78E7F1D8404AEF9E22E4EBB6BD87|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_militia_3.fev|4818|33311DDA9655B84E58840742C37486D628C67F0A37402B9D82BB25FDE93769F3|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_militia_3.fsb|526208|939770D9259431A517599ECC615210621F5F25970B22EF6F5F18590B0C70B73E|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_militia_4.fev|5013|E1F5EFE95B30C424D51A2A559C02F24E298F60D8DD7E8ECF250EE63019E780E4|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_militia_4.fsb|529984|2CFED33CE5752681DB4B9566C30C20B457B3D61FB8BC81DED82A3FB05DC7D277|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_militia_5.fev|4688|02AB8C40A149A628219F4C77684FF4AE5331711DAAFF8EC1FFCB4F34CAD7550B|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_militia_5.fsb|629792|64C52CB2857CD12BD7B13CE4D5912EDBD7460C533F540CC9D4985A23C951C1DD|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_murdock.fev|17454|9B49E1D8DAE2404CDBA03E9E9E8140BDB524B8B661D49620BD764D264C3C010D|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_murdock.fsb|7383232|B3DD255FF80E0B3439C7556616BD42D6763352BD3179B297858BF6BF6D351153|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_newguard.fev|3440|5E9150B8A6F92548FAB1E7A1C1E025052AEF0144904C94DB02964AF8B65411D0|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_newguard.fsb|289504|0D3DDC3BA45F5BFBE63EAA1E6E5A1983330470724C6F927700C122B0059CABFF|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_perth.fev|11619|571C533C4B320B1092D3B39A5D3EF19F1CE17055E474CC34F666E3304FDAE503|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_perth.fsb|3954752|D46B9CA124B36A3921BAB942F14DA8A851C52D94B20B09F6219B3821CFB4F158|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_refugee_child.fev|3022|AB5C4AA7E67131FF954E8A32073FC69143F0679C42D67A6030D1DC340AB2C885|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_refugee_child.fsb|39776|6ED56779A0517AFE6DE2D58BD804C62D9C426E5FEB82E46476F93293255D63DD|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_refugee_f.fev|3128|E18ACA8364B5759E36B515622A72E29910EEC5F8088D5632ACB68E246D389150|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_refugee_f.fsb|162848|4C3517316D26952F5FA161BDDC0F09F1FEC31BA475A731D438333A60FA72D868|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_refugee_m.fev|3128|9AB410D92943F4B2C8279FA809AE134E5F45CBA7A10371345C6040BEC2CC8FB7|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_refugee_m.fsb|171936|61A6416756817DB7FC8BE21A1F8470C35CE44B1835579E1BF283F18F29328914|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_return_f.fev|2992|00CA8F42B3470BFD9BE1E55C62B632A8C81744D60417C1B743557596CA7B5A68|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_return_f.fsb|138880|0CF969054A2F376947B642D4D1AFCD88A2A2117D622B0BA246A5F0649E70DD9E|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_return_m.fev|2992|E5D735EB129AFD12B939148C8652C4CFA8C8D9E571353184C4140A3D67FDDB52|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_return_m.fsb|124736|D57EC612154BEBE838C233BBD89A745EE280445DD12E9F67DD3B806597F322BA|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_scavenger.fev|3518|577FB78771A9F750B0025B96205EB95BEB5FF8783988FAB08124527D8BB92A25|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_scavenger.fsb|399584|8E66D6F0572BE799D402505C98BEF37F0B05250CBEB526BC41E0B468A57F31DF|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_tomas.fev|6690|EF8DEFA3B4207C9DFA971A725D2FDCAE1AEA1C57B3BF3996FF453A56798DD9C9|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_tomas.fsb|1090208|1D7F2C9AE6B9D9AA584AB891C615C4BEC90D3CB5815263560972B7DC80F3DA5A|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_watchman.fev|3248|CE5CE3DD9A3DB28FAB5059D38381BE6B4465743BFF68960E0D6D3D11A3B57063|voice
+modules/single player/audio/vo/ru-ru/vo/arl100cr_watchman.fsb|238336|24F25FC68D64437945937177440A2458A2DF407BF3363E7D0FB2B0BAE0C6E551|voice
+modules/single player/audio/vo/ru-ru/vo/arl100ip_owen_door.fev|16300|339AFCE6B24EC3DBF592973E346DDBEBDAD4A3F8F8A971E086889574B0506D1E|voice
+modules/single player/audio/vo/ru-ru/vo/arl100ip_owen_door.fsb|427392|D8CBDDC95FBAFDF89228EA835B5ADD40EB66AB648B47702BA72F583B651C09C5|voice
+modules/single player/audio/vo/ru-ru/vo/arl100_sunset_cutscene.fev|2953|0BD344E59ED8C19D7A53C06ABE200FE852B70CB74C854BCF953D0EC3E259E93E|voice
+modules/single player/audio/vo/ru-ru/vo/arl100_sunset_cutscene.fsb|15168|B674CDA66E0CF2CF2E3AF06DC95C0A95E851D28564779EF655A024C9F91461D7|voice
+modules/single player/audio/vo/ru-ru/vo/arl110cr_child_f_1.fev|4528|F89A4E3057F97B798B02EF44B75BB849A4653FE7908B3DA45C3EC1FA94A15DAA|voice
+modules/single player/audio/vo/ru-ru/vo/arl110cr_child_f_1.fsb|180448|0AC47F89CF2B48D07D7DC2A6CDFD1D9F36FD821741E021AA6DF36850826A3605|voice
+modules/single player/audio/vo/ru-ru/vo/arl110cr_child_f_2.fev|4203|3B326BFF799F419F0FB11BFC609062CA2575BA404A0138AB4114C0109F74B11D|voice
+modules/single player/audio/vo/ru-ru/vo/arl110cr_child_f_2.fsb|166368|F621846EBBE065891BD7A2DFA6CD89A45D0CFD82B71B37990D22D551456B0C7A|voice
+modules/single player/audio/vo/ru-ru/vo/arl110cr_child_m_1.fev|4593|A8F21823CF1A595CC98E9FE5CE4530C22C3BA07E30654CFF7D0F4830519ED332|voice
+modules/single player/audio/vo/ru-ru/vo/arl110cr_child_m_1.fsb|317344|F78183387EB514203A05CBA1D19DEF99958A889F18D3AD520AF230ADAB8D46D4|voice
+modules/single player/audio/vo/ru-ru/vo/arl110cr_child_m_2.fev|4138|18D663E61DACED2E87D51D8073E3E4C1DF962A6137AF27C0FE44F1860D0BEBC2|voice
+modules/single player/audio/vo/ru-ru/vo/arl110cr_child_m_2.fsb|120192|6DC1D8CD402EA1582BE28C729693D96C7C8B422B09D75816605E13F348CBBDE2|voice
+modules/single player/audio/vo/ru-ru/vo/arl110cr_hannah.fev|10403|3BA48037CECE4E9FC486A4AF5A64AB10F576E78816E5A86216AF6FAC4220B320|voice
+modules/single player/audio/vo/ru-ru/vo/arl110cr_hannah.fsb|3600640|E61CFB871BC71A20FA5C493771C00469DDCF099EC2BFF520544A8370210F5255|voice
+modules/single player/audio/vo/ru-ru/vo/arl110cr_kaitlyn.fev|9895|A2BD048367B67143324FC52113A300A8B681CB4D7CC5D9B4850C5ACC3A2E9893|voice
+modules/single player/audio/vo/ru-ru/vo/arl110cr_kaitlyn.fsb|2936288|8B0655002D42E2AA91EF15653A51DAC8F0495852ECD94482D108A44CE9396ADC|voice
+modules/single player/audio/vo/ru-ru/vo/arl110cr_old_f_1.fev|3049|ABC6CB625EC28C981D8BC4FA66834666A9B1979E2FE3CB42127CFE7BF182FACA|voice
+modules/single player/audio/vo/ru-ru/vo/arl110cr_old_f_1.fsb|121696|C8482CC5A25115B31AC12A360BEF909628051967FAFC2F5215FCCFA74B44C8C5|voice
+modules/single player/audio/vo/ru-ru/vo/arl110cr_old_f_2.fev|3049|672BC7BAE5C051331F74D345A4D159FE3A1551BFCDDE7E9E69748DE1A3108D01|voice
+modules/single player/audio/vo/ru-ru/vo/arl110cr_old_f_2.fsb|153120|F21C25DB6E51732F49AF6CE6AD15F70B3956E0D0E69E0C7D280793898AC3A2F4|voice
+modules/single player/audio/vo/ru-ru/vo/arl110cr_old_m.fev|3279|DE9D19C8159F5004F69EACBBA511F5F719587F553ACB6F6721DB3C36023CA3F7|voice
+modules/single player/audio/vo/ru-ru/vo/arl110cr_old_m.fsb|377856|F610D2A3595024D1A720122AB985CF41D4BAAC5E58A465BD624B2A03289784F4|voice
+modules/single player/audio/vo/ru-ru/vo/arl110cr_teagan.fev|28629|04B9003A2CB9C17FE9174CEE58E386E900AF34F44720E0C507563BD66A628BD9|voice
+modules/single player/audio/vo/ru-ru/vo/arl110cr_teagan.fsb|10911296|43351840339C00CFE3FB3883175A12EDE61158915DC87C5A575632D225060678|voice
+modules/single player/audio/vo/ru-ru/vo/arl110cr_villager_f_1.fev|3152|94F5B79001D82817E4EEE7E0A325A512C37F7A29EFD014DB6C80D494456D9DC8|voice
+modules/single player/audio/vo/ru-ru/vo/arl110cr_villager_f_1.fsb|153728|E21862B618B34CB1929C0CD0946FA80B6170E0BAA7EAEFB3EF530E0BBCBD9719|voice
+modules/single player/audio/vo/ru-ru/vo/arl110cr_villager_f_2.fev|3492|63AF1848A32C56ED7322D4FB42AF548D6DC2A29D098405849F0F426EF864998C|voice
+modules/single player/audio/vo/ru-ru/vo/arl110cr_villager_f_2.fsb|256128|E4D687BC49AC181838CED42EF78A43227D17C06EC62457FB888DF3BE5A5FD305|voice
+modules/single player/audio/vo/ru-ru/vo/arl120cr_blacksmith.fev|3730|87BFF3290F7C54BDF2A2982E298A5C2289FDACF3A7210E5ED0BA570D45440111|voice
+modules/single player/audio/vo/ru-ru/vo/arl120cr_blacksmith.fsb|454272|098901C478CA7A4DFA7FE346D43E28322753FA0539C5CF15E698DC8CBF9506E2|voice
+modules/single player/audio/vo/ru-ru/vo/arl120cr_owen.fev|11831|6E9C2E0C75CB3CC3D3139F4344C52EFECFB3A6684641CEF6E046EEE562170838|voice
+modules/single player/audio/vo/ru-ru/vo/arl120cr_owen.fsb|5937920|6121CFE043466129C086C26C0411D3B66BC334A9154CA9508CF2858A4E76B53F|voice
+modules/single player/audio/vo/ru-ru/vo/arl130cr_dwyn.fev|9851|F1B14C6CE96B5FF7D8CE2D68D0AA30071F785F8D5E7DB7691BAD7342B1764CA8|voice
+modules/single player/audio/vo/ru-ru/vo/arl130cr_dwyn.fsb|2482560|E4F6390A9EE65ADE78AFBC7B6661E5A5576942ACD188A312D3EBCA23D34D438E|voice
+modules/single player/audio/vo/ru-ru/vo/arl130cr_thug_1.fev|3538|FD3D0E0A9F0AC8B6CA0A99269C10CB2A30F4AF40E5B2231DDFA0DC518B7D6A0C|voice
+modules/single player/audio/vo/ru-ru/vo/arl130cr_thug_1.fsb|273568|BA248DBF91A80F98F9B4E0804238CBBB9212153B5722033A3FF18C773DEDCB41|voice
+modules/single player/audio/vo/ru-ru/vo/arl130cr_thug_2.fev|3538|8DBFA08B043D5A02487EAFCD9312E997C8B6B194D9296BA62DB729981CD77272|voice
+modules/single player/audio/vo/ru-ru/vo/arl130cr_thug_2.fsb|306272|28617AA64D15E16196D84FC6475E57A177E055EBCDC240EDD5027918F90C8AE4|voice
+modules/single player/audio/vo/ru-ru/vo/arl140cr_bevin.fev|5092|F56273864F13B65DA002A0079E6C420B8F2A192B9BAFA36DB8DC4A630447ADC3|voice
+modules/single player/audio/vo/ru-ru/vo/arl140cr_bevin.fsb|890208|0D077054179FDBCBF5CF3E0BEF26DF001A88890F8FA30D6A438C20D9FA3C181B|voice
+modules/single player/audio/vo/ru-ru/vo/arl140ip_bevin_closet.fev|19938|08343BD0A975BFAD52AA478E3885CC8A6B1861C40D61B61E3B24CDD38FBEAA85|voice
+modules/single player/audio/vo/ru-ru/vo/arl140ip_bevin_closet.fsb|440128|51F30F39FAA5E7509CEE422DD5B55E1AD207F5F5BBD45D39ED08B0E9C65C48A0|voice
+modules/single player/audio/vo/ru-ru/vo/arl150cr_bella.fev|11568|F847321D201FC76D23BCE08AEAA11EBC242EDFC4684292C66C41651C59B13AF8|voice
+modules/single player/audio/vo/ru-ru/vo/arl150cr_bella.fsb|2767008|03969408F51C50087C15CE265C3040F4AC0793DE758ABACCDADD4D8DAE8693FF|voice
+modules/single player/audio/vo/ru-ru/vo/arl150cr_berwick.fev|6497|8030DC74A0F83A0434810181EA22841D048AB760490C687E07D3F0131E55891C|voice
+modules/single player/audio/vo/ru-ru/vo/arl150cr_berwick.fsb|1581696|05762E623A1F7B86A84F7DE9896558E29C77282177B61D53939F7C3EAF462AC5|voice
+modules/single player/audio/vo/ru-ru/vo/arl150cr_drunk_1.fev|5678|239054C33768FDC71B5E6A8FE49A9B19C7E33A57CAC45B0E7ADC2D59FDF61682|voice
+modules/single player/audio/vo/ru-ru/vo/arl150cr_drunk_1.fsb|1584640|54D79CBC88E24B3C67E5F3F1CFB9F9FFEF41138949124F2D919CCA1D3DCCC5FB|voice
+modules/single player/audio/vo/ru-ru/vo/arl150cr_drunk_2.fev|5128|EFAE487315AAC3E0D19D3714D42A550CB50ACB97817458489BFB1501AB2070C3|voice
+modules/single player/audio/vo/ru-ru/vo/arl150cr_drunk_2.fsb|1300352|4DFF4218A2BA0C607A576C8BFC12AF11F81C4D0FDFDF381071F7C7AE6380C2F7|voice
+modules/single player/audio/vo/ru-ru/vo/arl150cr_drunk_3.fev|5128|65AA83259B6A405472FBC16582A72982B9BDB0058400526183F167E10FAD5431|voice
+modules/single player/audio/vo/ru-ru/vo/arl150cr_drunk_3.fsb|1000000|092A1119EF9F9977065245A0F37713FDD62F4149176ED0AA609A39F1A3605707|voice
+modules/single player/audio/vo/ru-ru/vo/arl150cr_lloyd.fev|10216|078C143686B56354C7E66AEF952CE6B3C9E19BC36430A4160764C5FF2360D4D7|voice
+modules/single player/audio/vo/ru-ru/vo/arl150cr_lloyd.fsb|3921696|FB6A93813BE2614FA9B4AAB4DF78FA87A8DACB82E42114B4E95340D8C82CCDF4|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_captain.fev|3301|4CE9C72B32288DB137D63A2A9EEDC3273A720D87715F0A195328F815410B312C|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_captain.fsb|94688|3106F7DBEA23848FD2D18C7756072C2B7324A622A1AD5CE12710E889594D47CC|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_cassian.fev|3662|810F801F9FCAA57FB3BC80762BD7E235F3E52526BB8625AA06AFEE3285F9B205|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_cassian.fsb|498656|8E2C9B27724C21ADFF465A3215712B16B85CF0BBD2037088F95BC0F933528899|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_dwarf.fev|3035|F0D785C477E85CF48CDFFF79ECB081EEF87C75E109E6544520EBA223C035F5A0|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_dwarf.fsb|179040|D7DEE63A4F1CA66D7F589C363BCC60FCE44C2202BDF9665D6BAB34D462908B61|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_guard.fev|3462|127573E662E6AA75D683A06489742BB0257075ECDA5B32F2F07BEA4AFEBBC683|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_guard.fsb|327072|5BF44753A43144F37AAA579C55AF29435F14E729BF9EB73C1691D3B28E0A6403|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_hunter.fev|3166|EC40E5DB9472D62D00F82EC4B37208697A27B2DC82C31AA2613A41F63C135BC8|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_hunter.fsb|150912|19C96D92021CF4C3E3C5A4B5650E1A8400E9C852C98D9B4FD41815788112C22B|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_knight_new.fev|3598|78A35205748256AC6E4B905C86F4202B3156397E1E1E3E5A0627C932DC102682|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_knight_new.fsb|479072|22C1F30BD05D1EC786D5E200CBCC5E9695B65E2B0CE927602499CFF7E820C556|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_mage.fev|3268|7ED6F0BDB54C3D82E0A1F6EDCCE5A623EDA6BA67AA874E7A75C17AE6E17874FB|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_mage.fsb|382464|BF3E0D11E7F8314F50E4A0459F8A2F22E571A486B461BF417A191E3FB3AEDABA|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_priest.fev|3166|BFFB4694F05E960590F6A288A5732D38409D20A9181CBB0E4938811A3AFC323B|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_priest.fsb|198624|340F2C78008C6024BB612ECBC8BCAD07A4931A04624B0C5A55195F50FDB1D2DA|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_quarter.fev|4292|3FD46B3FAC9A86E0DDA1F91D133AD0ADC7BA00493BCA3FB962E94089768A0D32|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_quarter.fsb|594240|F59C1744F8182D038D278EA2547EA1634BD96750959E1BF8039C8FB0363B2D49|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_quarter_serv.fev|2880|9146136CA8361A51DDC870CBAF303DC4B1109C67B17C3FC50F441276059F6CF6|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_quarter_serv.fsb|14880|DE64B17A26808C7CCAC5F05FECABBD5D2ED18D8D374C29CBBC5288FAB0A94909|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_recruit.fev|3427|3D51EEB91F0DC9CF84B6ED2607DF795099794B0F22F38663BA84BA372855255D|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_recruit.fsb|251552|CC133E6922A82C8A741957EDD2F0866CC2DB6704E715D447D6D2B77269F08DD6|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_servant.fev|3112|8020BEFD920E58F273533A750232D8E333815861C05FF74AB35606F473DF2620|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_servant.fsb|178432|C1F0053D8D8C79C64B1D1D0B054B73C06CA5BB63AA36D364217C7D2B2F6C87B1|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_suspicious.fev|3449|CA21F4258B1642AFA0038E2DA21FBB139D3E28101E6BCA4C2BFB9E967187C363|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_suspicious.fsb|306976|1080080CFB8933938289EA2AD655E65A8DC6213D4C17FC5F23EE8ECBF44D19D0|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_templar.fev|3049|A278E0C91DC698802C280D21F4E06007325A22BF6E182AD8D334E984D684D5BD|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_templar.fsb|137728|7FEF502086C0F01D5A7990E3F03DDA09EA57E886D5B74D44B60544F8C3E70417|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_werewolf.fev|3056|3C10D1EA36B19C7C1B1D096FFEA8057909CFFD67ED4F9510C9EEBB277BEFAFAE|voice
+modules/single player/audio/vo/ru-ru/vo/arl200cr_werewolf.fsb|227040|0A25575E9A30C403F27EF159F81B98AF90ADD8C3A38B632E38A3DBFB412B80D7|voice
+modules/single player/audio/vo/ru-ru/vo/arl200_messenger.fev|3616|D396A143522973F7D61AB9EE89C167AA5D11F621EFFCFA22F03E154CCF6BD412|voice
+modules/single player/audio/vo/ru-ru/vo/arl200_messenger.fsb|406656|F194E124DAA2835D204C4417033F986F3726BB43F339DE0C52F49123C6EFF5D1|voice
+modules/single player/audio/vo/ru-ru/vo/arl200_survivor.fev|3414|F7DCD7DF5BAF167897321FC8D44115DB2B0B2904A761F9EA28F72353B09E6F26|voice
+modules/single player/audio/vo/ru-ru/vo/arl200_survivor.fsb|282304|D2DD51F0309EA26893B1C4B36BA757B3BDF630D5E799B7461C40BC59339D9783|voice
+modules/single player/audio/vo/ru-ru/vo/arl210cr_jowan.fev|19296|6E705AE293E6151571D37B1D5291E3F59B639345D4E6BC641EE29E99BE1A477C|voice
+modules/single player/audio/vo/ru-ru/vo/arl210cr_jowan.fsb|8242464|109414BDDE24DB170B5C6588F82D984A5CB68C568C8EB21B77D0DFDB499B8873|voice
+modules/single player/audio/vo/ru-ru/vo/arl220cr_connor.fev|68989|8A1402503972D485AF35EBE7246E7A571BAC9707101F9FE0F7AD3A6BA90F6603|voice
+modules/single player/audio/vo/ru-ru/vo/arl220cr_connor.fsb|5050752|4102CFCFFDE036A44148C2B8FFA4C301B85A07E37DD6F2AA7CA6285DBE8739B3|voice
+modules/single player/audio/vo/ru-ru/vo/arl220cr_guard_hall.fev|2872|A10AC7CBB49E8D61DF56A20BFB5726837C00B7F8D3DFD7890AC0A77F89D689B0|voice
+modules/single player/audio/vo/ru-ru/vo/arl220cr_guard_hall.fsb|23040|9BBB4EAD3A7E143CAF888F5D5D7D7A1F6775792A7510D45B9423EBAEDC7BBC7D|voice
+modules/single player/audio/vo/ru-ru/vo/arl220cr_irving.fev|4902|5014D6696D6A88FE3889FE1118F57EE84625BFEBDB3F502B6E4F6BDFE743C0C3|voice
+modules/single player/audio/vo/ru-ru/vo/arl220cr_irving.fsb|1042048|C8304486D3E566D08B5671DA0B40C85883969DC829D1AB29A9EFF68A0C93DA31|voice
+modules/single player/audio/vo/ru-ru/vo/arl220cr_valena.fev|3893|A60FD005941C60966CCF1343F2A39ADB128F2323227FC6A62479CA238C494BD3|voice
+modules/single player/audio/vo/ru-ru/vo/arl220cr_valena.fsb|501632|E2C3A5B711F0724A65954F0522E66BE8D0B824E8F65B7EEF0D9848ED2415213C|voice
+modules/single player/audio/vo/ru-ru/vo/arl230cr_eamon.fev|21684|45DCF2BACBC0656B53A3E464CB1A2EE4CE2933E903B97B6B3FA7F03A67B3EEE8|voice
+modules/single player/audio/vo/ru-ru/vo/arl230cr_eamon.fsb|12551392|5BB025E967540F0E6DD761AC4FDDF503B8B94CB8F101FBF6FA686F3ABAD825F4|voice
+modules/single player/audio/vo/ru-ru/vo/arl300cr_connor_ambient1.fev|3247|F639E734FAB5288AC1FACB292BBBACF2CE1DF2BF6C27E6C90708D3DDFF71CD11|voice
+modules/single player/audio/vo/ru-ru/vo/arl300cr_connor_ambient1.fsb|121376|B99C1259A6D1C48252575D8362A99BB23417532A83700F1B00A17A51DFA94173|voice
+modules/single player/audio/vo/ru-ru/vo/arl300cr_connor_ambient2.fev|3105|B731E27B0FBDF998546C56760517C9FFE33261F3B8C762B298CD3446C4F8ED60|voice
+modules/single player/audio/vo/ru-ru/vo/arl300cr_connor_ambient2.fsb|78720|587AE786180F47475870A2FBDCDC3470AEA3F8BF794B025BA570B44C129D5A3A|voice
+modules/single player/audio/vo/ru-ru/vo/arl300cr_demon.fev|92847|5A0CFF726D9D7A08A054F9551B3433826E2AC9E6A6C3F8E5169FAFC74697C77B|voice
+modules/single player/audio/vo/ru-ru/vo/arl300cr_demon.fsb|5086304|8CC0A932FAB4939E13926506DAB3F8027CBBAE7B395D793163E95D6B90DDA322|voice
+modules/single player/audio/vo/ru-ru/vo/arl300cr_eamon.fev|4909|DF47DC6D9AC2F329A784A3C361E36C7F066235D6BA73B5ABF4F4D263233BDB36|voice
+modules/single player/audio/vo/ru-ru/vo/arl300cr_eamon.fsb|1154528|8538AAD2F898969FD2B1E1AD5BF4E6590654D4C839497BD4CC77E10027DFA9C5|voice
+modules/single player/audio/vo/ru-ru/vo/arl300cr_eamon_ambient.fev|3229|532E546A8F2F2708B6DD88C3CDFAD394B467671031CFDC27A115292FFF6C24B9|voice
+modules/single player/audio/vo/ru-ru/vo/arl300cr_eamon_ambient.fsb|131936|7A7ED16A6B1195116ABEC756865C223F783067078738849A9CF82C617965782E|voice
+modules/single player/audio/vo/ru-ru/vo/arl300cr_fake_connor.fev|20907|9F4EBE0A4723C9FB40AEAA455F23D386FBEE4B9E73BBAE4E99298041C6611BB0|voice
+modules/single player/audio/vo/ru-ru/vo/arl300cr_fake_connor.fsb|1059904|0527A3C571AA9A1424D8B470FC1221905FE01057878326F8C4FAE42226240C56|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_ademaro.fev|4837|99F6F7341C4EE4FEA81707CFB72A2851A7F07C0122CBDBF2EAD92222EC9CCCAC|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_ademaro.fsb|1003488|32771AECFBE1D60D651AC89AD4751ABDBD2757FDD83496D47D0BB0B02708C7BC|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_caravan_merchant.fev|3658|26A4F4FBE9113DD6156F1F7F1CBDBDA72F843B13D075879D62E306FCFFA85BE8|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_caravan_merchant.fsb|416864|76C714A3F637BD239F04C21C19EE65D007C3C1232F4F19C9B81AEACAFA56639B|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_commons_amb_f_1.fev|2884|0D662362CE79A381EAACA18ED92A502C38E5017FE5FCB790B40AF8934B2C35DB|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_commons_amb_f_1.fsb|27840|3868F0A01F8091160C1936EB7DD498FC7F5C4F24BBD77E950939311586CD5462|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_commons_amb_f_2.fev|2884|9CFF18253DC92D87C21B8C0D9ADED921B5D2B2BB051B69B4598397F08EDA6488|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_commons_amb_f_2.fsb|60256|51285F850CF58D32C098EFEC33914567EE638D957FE4370AB2563891D0375E7F|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_commons_amb_f_3.fev|2884|6EB06508B992022DBF3DCE2E7E6032DF7C7F1EEC84F302B844612500BF123C0A|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_commons_amb_f_3.fsb|17280|6C9A000D6EF21820B2196C66AAADC6BC6C373B105BF4F2E0E880E7866C967092|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_commons_amb_f_4.fev|2884|3B66FB346430016A485F56120C3E15135B35138C107C888A10FDDA03BAD0F484|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_commons_amb_f_4.fsb|27104|6B960920051ABA5EA045ABCC5C238F4557CC629EC8E3A92EABE6C1B5D447D0C8|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_commons_amb_m_1.fev|2880|0BF4C31451A5B5ED582654804CD83ED498350A92F48F8828B46D3F6B9A104C31|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_commons_amb_m_1.fsb|29024|EF9A8A107A4D2E583D8686C1ECBC6298EFC9E2F2F0227247650BC3206B6C76EA|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_commons_amb_m_2.fev|2884|E20DB85FA60D53FCF73EBAF8DBDC46FE8D215013894107FFDAB8C536F30CCB28|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_commons_amb_m_2.fsb|50144|10A69D1103A98547B14474B60439645719B88F7F4110259C30B4510DD6BEBF50|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_commons_amb_m_3.fev|2884|A10B6D2E54870BBF7AB46D768A8EA671724493FFF0701537A65C28CB6375221C|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_commons_amb_m_3.fsb|40064|4DD1756C677036BB6E7BDE64E45299F13567372E8F9C9E2E960C3CBC1A63064F|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_commons_amb_m_4.fev|2884|BAB0EE2CC816BA33F7AA9D61746F3BD4E3AA35EC420E004DF679FBB851194133|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_commons_amb_m_4.fsb|43680|2E2FB9CFD7999CA7FC1333D41AE20604B4E6EE9C8A353097D8111431872A1694|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_commons_guard.fev|3010|31ED91C9EF0A7168C6CFC67022CB0FCCB7A5E3F6898E67CDEBF4CCF071253172|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_commons_guard.fsb|71712|16318E0974E6F89E1D5EA71CDBC8BBF5EAB24932EB71C8C747ECCBD9F04352DE|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_gateguard.fev|3827|05A4DA1D9AF21CBA0D8ECCC842B10CB699C62D7D4348611983610FC5E750DF0F|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_gateguard.fsb|354464|87E0F5B905F8B01871B5F86044B2C493C5C42077ECF0289B0FB02EC8108C2A35|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_guard_1.fev|3218|214BFEA726E0CC2D507CE22C896A8231D47855E83C5EFD46BFC8EA175C0EE20B|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_guard_1.fsb|120032|79E75BF3FBF80712EDA916CAD2FC60DEEDB0D205E46A104135A8A0DD12519019|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_guard_2.fev|3157|FB198CB703432F52E6232368E5A55FA3DB6582373782D2631AA022A90DE12A36|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_guard_2.fsb|87296|82A6B9E5F231E18199A12BEDC336506C05EEA338DEF05188208FF14C6E79DCB3|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_guard_3.fev|3157|067670274DC561376A3E1A6BE48FC52139F82F9820BAE04725EB2695DD8665F4|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_guard_3.fsb|99328|9110EAA4BF23B630B3960756A2CB8EEE75982CCB1AB49D4A88CD87CCE07ECC1C|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_kasch.fev|4134|BCBD802C808B25F05E54BF39B8C97282431F085CBEF597807C4A460851BEB825|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_kasch.fsb|871136|2E47E01677B44E4063BF7417D6B2D65D4F1FD8F2E911001AB12F22F5216BAFC3|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_olinda.fev|18316|01195030CB70277AF46222DD8E7E936695FB54910DEAD5F66CF2D7A263AED80F|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_olinda.fsb|684576|C3ECC50B140DE95672983E9ACF8EE1F65F1F6CDB351891DADC86C2262A3DBF8B|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_overheard.fev|2986|B8B356EF0A207D7B2FC4EA609AE6EF3EE9D57A5DAE4A024AC18F5896960D402C|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_overheard.fsb|99552|2B56EE765FA49555CECCFEC0157C5B55CCB9780D058AF4FAC9C1EE60BECBD85C|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_unna.fev|3771|E81C900F291DC7C9900D3F1C5B14EB30C24525CCBAF5ECCDA92878BB3E4E740C|voice
+modules/single player/audio/vo/ru-ru/vo/bdc100_unna.fsb|507616|EF7087148CE365321E64232EF404FCE88E244782723972FED7BBDE0BD73BFC7E|voice
+modules/single player/audio/vo/ru-ru/vo/bdc110_jarvia.fev|5031|487BB03C2569A87350CE9F1C4FF8E20FAFCCA5151A0D5721967DADEBCFA19862|voice
+modules/single player/audio/vo/ru-ru/vo/bdc110_jarvia.fsb|1082624|23E460EE176C744B57707A5BB6E9583A57319C46249392865ADC7D4DC3E075D1|voice
+modules/single player/audio/vo/ru-ru/vo/bdc110_shopkeep.fev|3042|3090372C7EBCC29AB1102183C3B3D772653401851CE142694AF1F1AEF7182979|voice
+modules/single player/audio/vo/ru-ru/vo/bdc110_shopkeep.fsb|86432|1B1E854E72733D5ED6C195ED6412A68C36C93038865199937CC56B395944044F|voice
+modules/single player/audio/vo/ru-ru/vo/bdc120_guard.fev|4030|07393E730C229F112CD41E98CC63401BD38BB0EAD2023748B9C4314D497D0EA7|voice
+modules/single player/audio/vo/ru-ru/vo/bdc120_guard.fsb|396000|1C2D4B5CEC9C8627B5C433B2C31F8F7A02C3F478295080265CB00A6838408B15|voice
+modules/single player/audio/vo/ru-ru/vo/bdc120_thug1.fev|2783|D973530D3F3F400A12765C339002A83CDB129AD45789AAB9F10FD579AA77C160|voice
+modules/single player/audio/vo/ru-ru/vo/bdc120_thug1.fsb|25568|7B7BF8508964905C3A6C9022BE746E8E832EDA4DDC503985EA21CD7EB76E45C7|voice
+modules/single player/audio/vo/ru-ru/vo/bdc120_thug2.fev|2783|4B7144E710C7ADA3CE70F7B825C29BF57F396E7936591FF275EBCE2B219ECE8F|voice
+modules/single player/audio/vo/ru-ru/vo/bdc120_thug2.fsb|38304|4E1A20FD80B2E17315E989A4C546194CEA67AD667896A080C318891C544F2A14|voice
+modules/single player/audio/vo/ru-ru/vo/bdc120_thug3.fev|2783|B1037E9DDD9D331B9FD243ED0802C3A79F7F57A4473BAA3CB1695381D36B4A26|voice
+modules/single player/audio/vo/ru-ru/vo/bdc120_thug3.fsb|32544|F03E4918751A5DF72CF0E7933D9E838DFC61D257979DDFAC274B0245825E7420|voice
+modules/single player/audio/vo/ru-ru/vo/bdc130_bartender.fev|3815|49EA4F294C836FA0AEF66898E04ADCB5CE733006702689904097EA08289A697F|voice
+modules/single player/audio/vo/ru-ru/vo/bdc130_bartender.fsb|486240|35299B0B5EE7D6DB297EB4B0478912DB3EF186FF3244A63189E14734877E15E9|voice
+modules/single player/audio/vo/ru-ru/vo/bdc130_oskias.fev|6672|1033E6A69B78E6DE07342F5E93093704A08530B04AEA0E0D30328F127D9C4C30|voice
+modules/single player/audio/vo/ru-ru/vo/bdc130_oskias.fsb|1585408|8B9026C2630823C701698DCF1725FD4AB79AA81DFF6188D0EA2AA2740182B7FE|voice
+modules/single player/audio/vo/ru-ru/vo/bdc130_taps_amb_f_1.fev|3004|9174AF4874B9A777EEA6459D165A25620353562D0A2F2A0FA1A33868A91FD2C8|voice
+modules/single player/audio/vo/ru-ru/vo/bdc130_taps_amb_f_1.fsb|47456|67AA70C22587A7D96A922C5D82D4EC7B12CB5EC383C2FFEE866AD85E02EEF814|voice
+modules/single player/audio/vo/ru-ru/vo/bdc130_taps_amb_f_2.fev|3004|CCB7062F97681A8B5F52E4CB80BA536C81A6371321DC0AF716D8856246869A15|voice
+modules/single player/audio/vo/ru-ru/vo/bdc130_taps_amb_f_2.fsb|61120|311E77AFDBFFEA533BDBC825BAED54DF0208294C5978D7942183F773908B1762|voice
+modules/single player/audio/vo/ru-ru/vo/bdc130_taps_amb_m_1.fev|2996|9D19496676079F19C1A767A19D1601C5AF14D650108E0D1DFA7FE1B4CF86CDD9|voice
+modules/single player/audio/vo/ru-ru/vo/bdc130_taps_amb_m_1.fsb|105792|F82B543B1FD93147121E306D06AE729608DE96361DD477D32DD91E39940785C8|voice
+modules/single player/audio/vo/ru-ru/vo/bdc130_taps_amb_m_2.fev|3070|EAD9D2E827CA4FA373347958C1ABC240ED9101D69E003B9B8B032095302DE395|voice
+modules/single player/audio/vo/ru-ru/vo/bdc130_taps_amb_m_2.fsb|61216|F3E3F52FB8863F5CEC836EDE14159C8743B179EEAF25EC5093BBCC560C7495E3|voice
+modules/single player/audio/vo/ru-ru/vo/bdc130_taps_amb_m_3.fev|3004|81D7337199105F11C43D1FAD29A5316C5449EB8CD21D46ED205A162F699151B6|voice
+modules/single player/audio/vo/ru-ru/vo/bdc130_taps_amb_m_3.fsb|70752|1DA32FA39DE186E534E0677B906322E0399FD7867033EAFBE75559D122F3ABE1|voice
+modules/single player/audio/vo/ru-ru/vo/bdc130_taps_amb_m_4.fev|3004|A1EAAC04BC5472F3D686A45FEB1C023617F92ED6F7B2FFD439D302A57370712F|voice
+modules/single player/audio/vo/ru-ru/vo/bdc130_taps_amb_m_4.fsb|56576|0E119B8016309E2022943196786D8501026B80AF325C166A4837EED7333D876F|voice
+modules/single player/audio/vo/ru-ru/vo/bdc130_taps_amb_m_5.fev|3004|F21DBB4D22081B8D7DEE4A73758D1BE1BDF30A5FE147D9CFA51779F623D2D5B4|voice
+modules/single player/audio/vo/ru-ru/vo/bdc130_taps_amb_m_5.fsb|98816|CFC2EFE8F88C271870D63EC2CA1E8AD5C57F60715B2394E8FD94AE1D5FCEBCFF|voice
+modules/single player/audio/vo/ru-ru/vo/bdc140_cs_everd_arives.fev|5557|8FC95F4BEC2F6BF91582F1F98CC563437E7359D5901214F96ABDCCD779DF193D|voice
+modules/single player/audio/vo/ru-ru/vo/bdc140_cs_everd_arives.fsb|53920|5BAAF91E51BA5421B5AB83E9BC780408D98B1643E52D3E9799B53A6DDB56CC02|voice
+modules/single player/audio/vo/ru-ru/vo/bdc140_cs_proving_enter.fev|5626|A1B16195E1D1AA83DA42640F334D355EBDD5401E288EFDB011DF3CB6D97E7596|voice
+modules/single player/audio/vo/ru-ru/vo/bdc140_cs_proving_enter.fsb|270720|B4DBCD0147FB424462268BB976AC560DAEBF782B9D07D01ACE8B0560C7B454C9|voice
+modules/single player/audio/vo/ru-ru/vo/bdc140_cs_proving_victory.fev|3460|E0DE5BBA1AAFC016E541AB09E6A227494F165B79FC40BEF2D6B0E00B54EB0D35|voice
+modules/single player/audio/vo/ru-ru/vo/bdc140_cs_proving_victory.fsb|16224|284A8AF606EA1D5CCF3704B57A83824A7D0EDA8A6F106D432F6475A319A7FD4A|voice
+modules/single player/audio/vo/ru-ru/vo/bdc140_duncan.fev|7724|F5EDAADC94DA0EA26175480532422089AAA61BD786CBA082E03B8BD9A90BD3FE|voice
+modules/single player/audio/vo/ru-ru/vo/bdc140_duncan.fsb|2500352|642B823E324807870476770CBEF2FA20176B5FF345C5CB505C89629FF5A565AA|voice
+modules/single player/audio/vo/ru-ru/vo/bdc140_everd.fev|5032|596DC5DA69A406B8C13F26EDFBF9ED3837030F5C828FBD086409D965E4048CEB|voice
+modules/single player/audio/vo/ru-ru/vo/bdc140_everd.fsb|684896|FB323820778F703A278CF3E3EAA247E4555A15E1F020936B867F40DFCA2291A3|voice
+modules/single player/audio/vo/ru-ru/vo/bdc140_mainar.fev|7206|38EA5DF50A562895A051227EAC66C739167D1D66EB4BFCBB1C484568B7A20707|voice
+modules/single player/audio/vo/ru-ru/vo/bdc140_mainar.fsb|1899008|92DEDD9F43A0E804D4C33AC15C5337139A6A2C6EE4139CB8A1E17794FF4C716F|voice
+modules/single player/audio/vo/ru-ru/vo/bdc140_provguard.fev|3089|83DF782CC4B76BC13586361B22406A34A09E2887F0F952379A9DD3A0ED0D2CC3|voice
+modules/single player/audio/vo/ru-ru/vo/bdc140_provguard.fsb|119168|AB50CBA4E91ECF284E27AB3C2B7C66053567FFB815099E33E2A2C4C3559428B1|voice
+modules/single player/audio/vo/ru-ru/vo/bdc140_proving_amb_f_1.fev|3091|69E20BCDD83848AA1BDE56B0FC7E9D149030D960E9543C95F150A8DCDCFAC467|voice
+modules/single player/audio/vo/ru-ru/vo/bdc140_proving_amb_f_1.fsb|102976|93CEC01D039AA749BB325FBEDB5DC390EBCD860A78258BF821F22D67E0D8437C|voice
+modules/single player/audio/vo/ru-ru/vo/bdc140_proving_amb_f_2.fev|3022|FFCEBA1867CB07BFD19F27D998B362B8784A80916B270078CD417CCB4EFEB8D7|voice
+modules/single player/audio/vo/ru-ru/vo/bdc140_proving_amb_f_2.fsb|89472|F6201AC4A0E9A6F5CDD02168BB77ED010C5A3488F1C15338AE4359A26D5D50CF|voice
+modules/single player/audio/vo/ru-ru/vo/bdc140_proving_amb_f_3.fev|3022|4EC2B28583D765D48F8D8190389F1E36479D7C4B0708E8129F2498DE5DBCBB01|voice
+modules/single player/audio/vo/ru-ru/vo/bdc140_proving_amb_f_3.fsb|52032|8CD90885A354101B0B025BE3631BFD43B8A05261C8109CF032EDC7FCB6FC4B6F|voice
+modules/single player/audio/vo/ru-ru/vo/bdc140_proving_amb_m_1.fev|3014|AA4712A5AD609CCF7527414D17BFEE53ABA48D7EA26E755D87CD2D5B35C67D7C|voice
+modules/single player/audio/vo/ru-ru/vo/bdc140_proving_amb_m_1.fsb|69984|D558EA7F7DA774807C9065122EB03322DB99811DD383956701D14D22CB656507|voice
+modules/single player/audio/vo/ru-ru/vo/bdc140_proving_amb_m_2.fev|3022|D918E0ED82A4886EB2C71B8F0D0F0747B6CB5B4952FA5295D9240B5CF5A204F4|voice
+modules/single player/audio/vo/ru-ru/vo/bdc140_proving_amb_m_2.fsb|125440|03B44CD00B64B3CDC44A854F3B7DCBEED667E2F1F862C52B3869F4006674705B|voice
+modules/single player/audio/vo/ru-ru/vo/bdc140_proving_amb_m_3.fev|3091|EB3FDCF2111F1B24E29D45A1231DE6CA67CE9A437538DF4BF2676E14BCD0B7AF|voice
+modules/single player/audio/vo/ru-ru/vo/bdc140_proving_amb_m_3.fsb|134624|D34A81036418C0DF9704F2E645BF0F1C9D059B82D4DB60D9EF0CD775F2F7426E|voice
+modules/single player/audio/vo/ru-ru/vo/bdc140_provmaster.fev|18300|0C8613724CEA0DDBA7872E45C148FB64CE5238D0BB10FF0BBBB0A7F5E907A3E5|voice
+modules/single player/audio/vo/ru-ru/vo/bdc140_provmaster.fsb|879552|536E1CC8D91D8219140B70B29471A80007D5D89D1AAA5C327AC7013DD6E21BB2|voice
+modules/single player/audio/vo/ru-ru/vo/bdc200_goilinar.fev|5115|D1E83AF91E4217C1EE912CA5E0D7BB4D0D0D8F2F66B528CAE9C00380291707E8|voice
+modules/single player/audio/vo/ru-ru/vo/bdc200_goilinar.fsb|1146496|079F9F2757047A258C8334ED32A4846756390802AEA0C42B9F05CD8E92CBFEBD|voice
+modules/single player/audio/vo/ru-ru/vo/bdc200_leske.fev|16327|4A91DA654A632AC05F018438C59F58C0D8A447B8C9614045235925D4D35EA66F|voice
+modules/single player/audio/vo/ru-ru/vo/bdc200_leske.fsb|5411488|1D2AE44C353F1377FB05BC4B0290CCD624DC9FA9FC87BA0111878C86B315122E|voice
+modules/single player/audio/vo/ru-ru/vo/bdc200_slumbum_f_1.fev|2866|0CB86A04793FF1B81E88C3F95D9453BA71DCD891DBDB8DF6C09F53EF0DE16069|voice
+modules/single player/audio/vo/ru-ru/vo/bdc200_slumbum_f_1.fsb|37696|E8679B6B4CD72BB8EEECC0CC938EBDC8B9095B071160B0184EDC1DB9429D3B68|voice
+modules/single player/audio/vo/ru-ru/vo/bdc200_slumbum_f_2.fev|2868|7635AE3773F528A5D2772BE5C2CF13F2DA87EB7523005E225E20C6F911591F00|voice
+modules/single player/audio/vo/ru-ru/vo/bdc200_slumbum_f_2.fsb|45376|8ECE0C17E7C064183D68D503C58BBE1D6A84F04EF1F03B5711461ED815312E66|voice
+modules/single player/audio/vo/ru-ru/vo/bdc200_slumbum_f_3.fev|2933|EC5279BBDBC036227C23C5B9CF29CBC1EA69B908A2713C5C9D3247D1B46E5DAA|voice
+modules/single player/audio/vo/ru-ru/vo/bdc200_slumbum_f_3.fsb|133760|31EFA6AB30BF20B39098691AF9E6CCE279DFD6C2F270B00560588ABBCDED6897|voice
+modules/single player/audio/vo/ru-ru/vo/bdc200_slumbum_f_4.fev|2933|4F9BBF6774D29D0A4A2584379FBDC4F27EE207650C47118057F4ACA84DF55FAE|voice
+modules/single player/audio/vo/ru-ru/vo/bdc200_slumbum_f_4.fsb|77376|D18DE42E6B0910A0CA01A6F350E67E4054924954F3E9C352DE415A817F74D431|voice
+modules/single player/audio/vo/ru-ru/vo/bdc200_slumbum_m_1.fev|2864|BD9301C75CAF36A13117CA3C6BCB06AA337DAFE261017940EF4A743B58358D34|voice
+modules/single player/audio/vo/ru-ru/vo/bdc200_slumbum_m_1.fsb|62400|484D1C7F3F0E6D1DA9E8B0F8383596EE23B12B377B2DC28B5503FE1B07B4451E|voice
+modules/single player/audio/vo/ru-ru/vo/bdc200_slumbum_m_2.fev|2868|F51226CA1A12C36CBC3AAA7FF00276C8BBBA49C2DB09290D32F012181C0B4050|voice
+modules/single player/audio/vo/ru-ru/vo/bdc200_slumbum_m_2.fsb|50624|16E5B4F64D97FF061D4A1392D8786F04BC31954C1FC919BAD68C3FA8E3781317|voice
+modules/single player/audio/vo/ru-ru/vo/bdc200_slumbum_m_3.fev|2868|3EADB2D56D8337747648D601532003A85C6C2940A2115462DD6A91D01944AD57|voice
+modules/single player/audio/vo/ru-ru/vo/bdc200_slumbum_m_3.fsb|49440|576D7F507BB49F620A5CFEFD644C4548969E7CC578F24BA0F745EAEEC4E0256A|voice
+modules/single player/audio/vo/ru-ru/vo/bdc200_slumbum_m_4.fev|2933|6F53480468D53BE8AB632CDCD783FD36957EF349A9530C41924E3FDB62A35AA7|voice
+modules/single player/audio/vo/ru-ru/vo/bdc200_slumbum_m_4.fsb|58880|E392C71F0F0C71718155300613E6562C4352CF69B1FAD38A8A12CF5DD6B07F26|voice
+modules/single player/audio/vo/ru-ru/vo/bdc210_beraht.fev|11370|D62C4F4B0051733A719D69A7E8B4ECE3024900D9B8F86E7F139AA77E7B6D2FB7|voice
+modules/single player/audio/vo/ru-ru/vo/bdc210_beraht.fsb|3727488|5120F5BB3A6203D2038BCEC4FED314F05F1C756BCBB87ED2B6CA54D1353449C9|voice
+modules/single player/audio/vo/ru-ru/vo/bdc210_mother.fev|6017|73C8DA6788FAC48561D9701A089681E9427EE8478D967A0C931CAE377FBE60B3|voice
+modules/single player/audio/vo/ru-ru/vo/bdc210_mother.fsb|1726368|85B37B60224C85C62057466C546A7AA7D94F687703D61CF67AB28F755EBAEEA8|voice
+modules/single player/audio/vo/ru-ru/vo/bdc210_rica.fev|10773|060C234994395B20D9D71374E3E3A6869D3F02217038DB0E9F634CA609ABEE0C|voice
+modules/single player/audio/vo/ru-ru/vo/bdc210_rica.fsb|4070112|43C300218C004D11147EE95041ABC4365554EFC0D0AACC02EC68010F99FA3311|voice
+modules/single player/audio/vo/ru-ru/vo/bdc_opening.fev|4791|57CF377BB2F0810A9B80F51F20747394336FF5362327D23B315F80D86B482371|voice
+modules/single player/audio/vo/ru-ru/vo/bdc_opening.fsb|267136|ED4DAA055F5CF3DB7BB4B4536159DAFBF8C43BDF73ACC6531B668F75177E3CD8|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_amb_noblef_1.fev|3070|28596FFA7D5924316EDFD7FB86C8C33C65AF4CB7F1CF825CFFB21FA5A3AE302D|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_amb_noblef_1.fsb|45344|43F0A33AB3EC6920B8045FDA2316C35965B1906204DF2160AE228327688C41C8|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_amb_noblef_2.fev|3136|FF4ACA9E47A398075F8DE9362A5E79F73346E3EB297D3C3EDF497F92E915922E|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_amb_noblef_2.fsb|60352|77324D96C9E3A8710494EC32D3B5590208324B160030635592E127A4FFA78E43|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_amb_noblef_3.fev|3136|B30AC58B30372C4438B7EE67ACDDDA967AD207515E9F43B0EF49E5A289B1D49E|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_amb_noblef_3.fsb|86528|FF2BBB6E097F0CB3354A6DA350EB666989C7149B8DF98F863A96D3EB81027AB7|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_amb_noblem_1.fev|3136|511C68AF9B5B7D881CEA3D71B57702351ADA26DF345C84FC2279863A4BB9DCD9|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_amb_noblem_1.fsb|62528|04F158F22CC9B52C3DF603343516F5DE62D0C1D944DABC275B601E7B4DDAE0EC|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_amb_noblem_2.fev|3136|50BF90CAF350EB5034E103B98E695D7FE16BBA559D328A17C486ACB57828AA56|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_amb_noblem_2.fsb|50752|61BE10C778931B921D9D703CA9C3BE47A2C31B241933889B9783094E646AF2FC|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_amb_noblem_3.fev|3136|EA4593724F479693A4D242665F082D6599C9602C4089363E4CDA6C0E542BCEEF|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_amb_noblem_3.fsb|81248|E96EA15778A09F261E5346450DB06CD46A99FB4715D4269B8B6D67D4D5E334F9|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_armmerchant.fev|3683|9BCB4C28A67DDD8DE479CE585EDDCF2C84745233845F6C1458067258F465C08B|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_armmerchant.fsb|172512|C746C2A72980BE54689F999D436B83D13B144CC878E0D8E970CA1099A4ADDC72|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_chattingnobles.fev|3016|DF3ECAC213AB3939C31ED1E8278C0FB69D281CA03C7FBCF8BEDDAB935E418403|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_chattingnobles.fsb|87776|1D7AD0B2DF894F03DD5593C39BA67869436E71B586F981BB3F0CA6E014F63E70|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_guard.fev|3139|445F32F396F156C620B4DC314B11531A98AEFB97C51FD1BA23F45EFE8813FC91|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_guard.fsb|52704|98FC5F7D5030322D0C23F86656F5FD044A2CEEFAAC07481E3A51AAD75102E454|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_magimerchant.fev|3636|1223FEBE13BC6A6D995F16B869F8CCF6DEE01C8D9919DCE10A481D8570F37D3C|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_magimerchant.fsb|234560|2FD9A4698909807535F87CB33A237B957713526F063F1E0352E755C2C6FAF7ED|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_merchant1.fev|2797|056A8DD42858F8346B0A52B4F69DBF80788DFF0914DF2C0BA06786B79414AF8E|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_merchant1.fsb|12128|35E12A40E19E5C054CB4D5E3637D006AF1714965010A07099577DAC15C62A72A|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_merchant2.fev|2797|DF77D0A8DA12C4D9871787A55899C720C345A1018093061CF02D21521B62ED3D|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_merchant2.fsb|11904|9BD274383903D6F51842E0C22F7FE776B0A9670C6578E3060BAC1EC1E6A17990|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_merchant3.fev|2797|36349611F0AA85219DF8F7913C0007089D13629F1B027E9B1EECE6641B739E39|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_merchant3.fsb|15008|E8EB150A2C990B11E6252D8E9C2EB5C29B62EA76D6914294F7A5F8F76DA1D83A|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_merchant4.fev|2797|2281541A8D9168A915C3921E72A30B592F39F76736AF01886FC6C50C380347B3|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_merchant4.fsb|12128|AB72E0DB0D7CF407D3E46223B85823A272E8B36492997D719FBA4A3335862429|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_merchant5.fev|2797|AADBDD18F2CCAA6A561F6610D94B58AD0037CA753A7B942B70F0BB95517527D1|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_merchant5.fsb|15488|39A66358B7D1F7CFEAA2BBED10175DC6949599AC6ED6A97F61036A47B9AC5335|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_merchant6.fev|2797|3A71CCA5BD6AC6482E6A054324AA91A737CCA4DF0482BBE5F4A910AE610ED275|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_merchant6.fsb|9984|3FB91B1C7029BE6A06686820718DC94BED80531F7B48CEA36FDE051AED6CF72A|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_noblehunters.fev|7215|54FFC311222E0FB594B14B979028AFD405E2F36F8FDB79CA38D567F2083870ED|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_noblehunters.fsb|1272256|AC20B8F8B82B7081E35192351311C09084C2AA6532DB2B5C510490B2A6900887|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_opening.fev|6323|FBDCF408AA04B96D0ACCBE1ADBE0C208D03EE6A0FB3E2B277103012D619341DE|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_opening.fsb|314208|5A6F237665E05E40BE21FC61B14E2BF45726DBFAF9D214A3700E9BA02161CA69|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_overheard.fev|3049|2D2CB0CAD25606F3E699DCCBBB95DF9849E72B7685D26F028126D8E6E56E9330|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_overheard.fsb|126464|ADD1DA07318979940D92DE6DC8DB6EBF582C895834B78B8FE5BC938BD5C43653|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_overheard_2.fev|3258|C549E39415D47223CAA2AC33B41CDA074BBBE2818EF31878E2F936AEAFC367B2|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_overheard_2.fsb|121952|71FCDA8FBED72E85FB095638ADBF36E3626C148F157317AF7AABE4F87CA60769|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_provingguard.fev|4835|7BA7169BE8D72B35947D992C7762AF79159257C17F23B3CB761DDD671F201E52|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_provingguard.fsb|461024|5B22704EFF15B6A32723BFFA0D4ADC2D29804468EEBF306FF802E24B7C241E5E|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_scholar.fev|7435|E43F4F773F9A89BA23F1F8E6530DC6AE03979D17068280319E31BCC52ADF489D|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_scholar.fsb|1515488|ACC1063F6C2FC24D395EA7E37F1064BC736EF2DEDDA61D682072E15D274DFFB5|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_servant.fev|2848|DB43E71B4E431CF4C91DD8F40554FC7841805CCB6CC1F84505E0607D509FB55E|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_servant.fsb|25664|C69F018B84CDFE7827395C7A95CD627C4079B7DE507BCA5835D1C31523436D99|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_silkmerchant.fev|4344|93F35856711DEE8710D77974ACD4B677E1CFE7578B1514668CCC93215175FEE8|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_silkmerchant.fsb|462816|291417333B12D9FA9D888AF66BB5C32692F1F186FE8BBBE42224C34A473B585D|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_trian.fev|13047|A1AE8F81F9E1D082C9D9F86038EDFFA52D9CF9A20897D99F858027AEEDC3494A|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_trian.fsb|3395648|51322B11FD2BB7FCB7B0F430864C95F0CDA1576AE30C27BEC9036B348ACD3034|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_weapmerchant.fev|4771|E34727C541336B472C94E4D56D6B046D569F4240431D23BF72B7FE7F4D8FED55|voice
+modules/single player/audio/vo/ru-ru/vo/bdn100_weapmerchant.fsb|664288|99C5C7E76033C985120BE08DC6B9DF4C82C799E6EB510683C87173B353778A64|voice
+modules/single player/audio/vo/ru-ru/vo/bdn110_fightfan.fev|3092|21311AB7968D2CF3DD118FE641EAE3BDD2BAB513BB4AB98160A9B3A270772115|voice
+modules/single player/audio/vo/ru-ru/vo/bdn110_fightfan.fsb|86496|ED0DA857BFDDBF9F9CE7D6D429408C71CB4A47C6E2CD2DCC9EDC587D37D11C29|voice
+modules/single player/audio/vo/ru-ru/vo/bdn110_lessnoblefig.fev|3316|7320552B9C0BF4CD2910F8E64E22FD6623490544965C6430178C073F6C787709|voice
+modules/single player/audio/vo/ru-ru/vo/bdn110_lessnoblefig.fsb|136928|81ACF71B831CF96A44AE594CE56EDA5BBA39B86B1C4B89C88FFE44E2F1D0E58F|voice
+modules/single player/audio/vo/ru-ru/vo/bdn110_provingmast.fev|29368|B7FAF5A85FCE39173FB5B37546EF78CFF05BDE6CF11BB6DCDFDFD0586799A5ED|voice
+modules/single player/audio/vo/ru-ru/vo/bdn110_provingmast.fsb|3026560|123EFFCDAFB84F25DA12F21072248EE9804EF61FEBB1C54196AF6D9D26DA84CF|voice
+modules/single player/audio/vo/ru-ru/vo/bdn110_provingtrain.fev|4982|206834A05D585C4CAB0E7CBC61B75C0865A61C3B1D755AC8C04D12194F0C5686|voice
+modules/single player/audio/vo/ru-ru/vo/bdn110_provingtrain.fsb|787872|A8397460C99E3ED88F5ECC2AE5B4DBAD41F606E40D5ED76C9E3A9B510C5D3686|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_amb_noblef_1.fev|3004|5B244AAB68A979D28417B465E1D7D36DB1B2DD06CAEB0716044943AB5F419E26|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_amb_noblef_1.fsb|67136|AF295746C81EA74D2AD2C46B034D73132694CEF4317413D5FF47B18A34B2EF71|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_amb_noblef_2.fev|3004|2B61041C237CC3887B373F12E8BB8699625954F98796516A9316044F7552E9B4|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_amb_noblef_2.fsb|34496|363A58951409E7704A7004D61440256331C45A1CB57D34360A6EAA4D6860CAB3|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_amb_noblef_3.fev|3004|B4971811CAEF430A700061AB7B1DB38CCE9A8EDD5C5E8543CD7CC6911ECFD7E1|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_amb_noblef_3.fsb|59936|21F71BA355E46C7D4DF4B7F40CF721032A71E8907BDF67BB42F1F39F15B17235|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_amb_noblem_1.fev|2996|35DDCE47E69906EBEB5E9D8DF17D1056BD6670657AFFC3BC9687B65748D78455|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_amb_noblem_1.fsb|70720|49B42FA6CB8F14349A1E744574DE1498B5652D34E347F79A2AC0BDCC519E7A7B|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_amb_noblem_2.fev|3070|2B35D03ADDFCF181376C738C11A7DFF4E6EC163461C489E1B96500BEC94D5556|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_amb_noblem_2.fsb|59744|5A5B453C70FA2AB2C175B247C42BA9809F58220E493DAEBA673134DB33F4D22D|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_amb_noblem_3.fev|3004|9FB1FE87CE68C0C342D56666847DDFCEA95A3D730D8080083827B2310125C989|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_amb_noblem_3.fsb|67616|B11156B23B1AC4B18E91031FE88D4EE525F0590DF73F5B2E87620453B7493156|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_bemot.fev|2783|A9032A70D2F7A71B364A7CD7E6380A8605B47D7494B7B118896889870529331A|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_bemot.fsb|23168|17A67F8134FEF38976DFB27194B88B4268D72CB778C8AE2A985DC7CC674FFDD7|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_cook.fev|3070|ACD9EB9DB80AF2E23435BE914E1E376FA5FB4D5D1AE9D2B41D8BC07CAAB16654|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_cook.fsb|125632|A8AFDF1BF8F6987AB217C9778314FCA91B2EC1DCD9C87CE52EFFAC3204F8FCF1|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_dace.fev|8929|4C4373B2D38B026637FFD5D6571F97A3700BEDA8AA5D4259B3567DB5B280BD72|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_dace.fsb|3106272|C55A16DE17BAD8925BD3558B499088511B747545CA5B5114E7F6C4817DD423B0|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_duncan.fev|8175|7E3375D38CCA8F82C130A13D8296DF34A7904217CD89E18D654D63687DC98F83|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_duncan.fsb|1995200|9E2A6130FE34A9AF447C6F3CD3417500266E323A937FB1F88E4A8CC579A1001B|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_gorim.fev|16081|CCC0F83A838F1C5CFB9246AE57887632ADD428707E696A208729608808DB674E|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_gorim.fsb|4663104|A9E3CFDBDAA2DAD9BD4990D7C772EA357905E8FD07668C10555ABA1BF73C6140|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_greywarden_1.fev|2804|F4C7FE40A210C50C1054ECE3D6C40446C0FFCB2E9A494F80A836D7DE474C1902|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_greywarden_1.fsb|18144|9E34C67D71443BC57C81043C2D506E16046923C2BB9E71D084FD7F744F93EA85|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_greywarden_2.fev|2872|E80CB2C5A3CE4150C0682345239D48727D78BB6C864126B2BFDB235391CC78B5|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_greywarden_2.fsb|6496|18B9292DD02B8F8886F66DA1F5FCB3ACF1D52D95A440DDB62F7EAA6B38C4A0C1|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_guard.fev|3137|1151F7FA0C88E91AB0CC71B48E4ACBC39BDAFE064AC2029BC10E1B2FFF86B1E8|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_guard.fsb|52480|71697CAA60CAC137BEDCFF872C8644BE43C1003E99EAD717A89DBA7A7CD986BD|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_guard2.fev|3148|E5C05A60697BB1125D1B1B7F4F6AB5ED9343731C162E9B20085062FA5D51B9B1|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_guard2.fsb|57280|C11ECDDF81C85290E04AC6EB9B213876252E55E80832B9CDF32DDF2B06654159|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_harrowmont.fev|6439|AA18998CC713218FA14BE7621D433EA14E120A510D0023FA8730F00F2A854ADE|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_harrowmont.fsb|1523872|B2AFE1083060B5E4830E8CFC10239CCF395196742616F1FB608C01B2D49DE759|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_helmi.fev|4653|2CF8D8BFA18937FD327A6CB95249313179B02A432309D27810051250D087D873|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_helmi.fsb|941888|C2ABE30428CD4BF7CB8FDF3939047B420E0DE0B133C028EDEC8D902CC746BD0E|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_kingendrin.fev|20473|D36534E8F1F5FDA31B99AB476BF69D803BE11861AE8035C76DD774635A7F807C|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_kingendrin.fsb|2535200|E945A833BAA99A11900739D524625BA9639629FA6463E68CD35D1FE9CDC580B9|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_meino.fev|2783|3DDCAE9419E255ED79C0CDC9A47789E57BDDE8A7396863CD4041960819D34F8F|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_meino.fsb|22464|BCD14EDA78D4B42B2C30747365AB2AD91E5ED50FC69A422CED3F6FC213669C67|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_rica.fev|3343|DB393FDA1009F462B09FE4E67702EC2C335456AC7516549036555BA5D57D4999|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_rica.fsb|212192|7F9158EBE4E6DE4EF97E2ADE4DD34AFD050884414973106AD6C7063C39524936|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_servant_f_1.fev|2868|41001471C29811CA5978B2EB7CA98FB0BC2AB1A22735C764FEDA27F9597C1FAC|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_servant_f_1.fsb|8160|48777C852F5AE2476FC001D94292E92B14E2D58997CEBB5F462B996D774716D2|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_servant_f_2.fev|2868|9DB68B482C7CC86C3F2315696CFE23511407C4D62C6AB25C0F8309B15C537C46|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_servant_f_2.fsb|14400|6D4B50825DCE88D0A99958A3D99F12C1CC7CA727AA18DF92E06415B19831C7D2|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_servant_f_3.fev|2868|12B656262B50CED8070BCC92C90798982E97DB302550E94AA3A74441451BA0B7|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_servant_f_3.fsb|17280|C3C4EBCEA60E253EB9C7DFEC644626045191EF9103931EA996663E98CB4FFEF0|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_servant_m_1.fev|2868|F5162CBF6723FB54376142CA30575B66CB8B0A0B4F47142F85467741CC23D698|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_servant_m_1.fsb|20160|E1CDCF7BEA63854728FD57F4666D8C08F9F2B6555105E93C8287173D33F31FD7|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_servant_m_2.fev|2868|8FA64BFE04C0CFB26CA98842F302905A2A997437D7B89F8A66F64599E21AB9D3|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_servant_m_2.fsb|19936|7EFBD8B3ED16C2A8C53F2A8F6B28E7156FB42FB06EBFC05C9A8E0D832C966575|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_servant_m_3.fev|2868|EA0BF379FCAB7D82EEB7D1F8F03D4183FB8FBA10E1998B1F27379FB5DD88C227|voice
+modules/single player/audio/vo/ru-ru/vo/bdn120_servant_m_3.fsb|6240|98229B3D7CFB51074C7715E51E0E5DD09FC6950A4F333B8AD11C0AF9AAB6E4D1|voice
+modules/single player/audio/vo/ru-ru/vo/bdn200_deepscout.fev|3388|DDE553DF525D1A2E6422609651B6B3DBF82743AEF050D6CA5A3962A237CF0CF3|voice
+modules/single player/audio/vo/ru-ru/vo/bdn200_deepscout.fsb|173056|E43E317D06661CA1030E56F768A8C1A60B4EBE67C7834E8E157B3EED42BB9D4F|voice
+modules/single player/audio/vo/ru-ru/vo/bdn200_frandscout.fev|3773|76D9D64AD8206F428D70EE7D0D55C822883DF81C12A00F6E1BAEF69D9D9DC37B|voice
+modules/single player/audio/vo/ru-ru/vo/bdn200_frandscout.fsb|289056|F3BB44FEA433DDC4905C94624A267C50E65F44455AD4E5DD0CC94FF65BF35AE8|voice
+modules/single player/audio/vo/ru-ru/vo/bdn200_meinoguard.fev|2800|6E31873EDD2DC8DBBF64D21F137D16C77F4FE84C0644AA0E860BC5BCC697E6A6|voice
+modules/single player/audio/vo/ru-ru/vo/bdn200_meinoguard.fsb|31808|D1FA14F9DFFA66514533CEBFC8B5FA9080BFB118F953D1E1AF4998752F26512C|voice
+modules/single player/audio/vo/ru-ru/vo/bdn200_merccaptain.fev|3998|9B7991C4BBF12B9B5A341305984C978B09E7D21A656C2A20DF15B61017372319|voice
+modules/single player/audio/vo/ru-ru/vo/bdn200_merccaptain.fsb|399552|CFF107BE3C8E900477E639FFB61C00EA6B192AA7BABEB6E91FC4DCF177C2507F|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_ambient_f_1.fev|3211|6625CC67425330B606546AF87BB88A66C69B90CC7B58D18FA659EDCEE7B1F2E5|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_ambient_f_1.fsb|138208|B3A915B16CE8ECE29A6F7493D93DDF57AADC1EC760A708D7CBEDF62F1CCD30B4|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_ambient_f_2.fev|3211|9CD8BCB1C05920785FA3BDBB4FAF07F5B4FD5EB4D369BDF67F2D42D9D2B141DE|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_ambient_f_2.fsb|127136|3FFBAD4877E0CC16ABD72099D43CCE9DA555EB8536B7FCC86C2DF154AC167D88|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_ambient_f_3.fev|3211|6F5F567ABA2D992458A63B73C3B27AC7112E582E707FADCE2D60CC410CE5BD9E|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_ambient_f_3.fsb|95008|8CCD24F03D9B4C1787515140F4462870C44B7AAACD55553877DF4FE0A2B29F59|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_ambient_m_1.fev|3144|2E4911264408B33832D7F330D63440CBC5E0ED165AD65D1C254DE49C3B835CBE|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_ambient_m_1.fsb|56768|17643FADD59BAD3B6BA5A8C783EC5C94B64E03EBCC9AE19D91F1EDCD99F55B32|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_ambient_m_2.fev|3144|8A9BBC94C6A8DEF453C7ED1D8FE299458721A84CD8A5D0B38CBB1375F38536DC|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_ambient_m_2.fsb|73568|4C6F82048AB39C1CD406B5CE6C4CB913D9A32F3059043755A95FB220A003DCF2|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_ambient_m_3.fev|3144|A9245074227FBB004A45017F56BD515FA8F9BD97C8DCF61B35C36AE8F4E5BCBB|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_ambient_m_3.fsb|80032|AB1ACD8C979C14507356FE599C4C6C349BAB3183404279D0411244209FEE983D|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_beggar.fev|4041|0962C1CBADFA446780BD8382FBC76E275557474CFB3C1B60CDC0DC7BE8892841|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_beggar.fsb|519360|BC758B16A5196838137EFBA92B9A1B54EB41E084A8D32AF36F8F0900BD73BEE1|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_child.fev|3421|578F3188A141FDAFE503BF4E2B3C68B9FEA4F3BADCD2C572C0410B5B711A71CE|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_child.fsb|183744|1B508E72AEC1AAD609043E5376A2D4223A7F85DA766F42FD6F5EE232E29E1811|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_commoner.fev|5030|DDD9A04C1140C81A497992C9B5710D2BE87838BFCE0677AEE0EA72C0724A8A00|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_commoner.fsb|390432|78D56E5E55D58372F5F2613D062F995A8EDA1300A078FDD1CDCF150A43F1119E|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_drunks.fev|5537|BAB538CE837AD2DFE593FD522D33373EF67527911DF09C396FAB1754B4ED4C9F|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_drunks.fsb|974976|49E3E10D7DE6287EFC85E741FA0A3A03AB0DCFE17D36B6BCCDAAB4911648D8CE|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_duncan.fev|7535|0436964CDED30214C281AE3DCAAAE77FB053BB11AAE903B46E15D10A0386046B|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_duncan.fsb|1969152|3C49FC44B7139BB38FEDD461C721A638144503C3E620CB576BD1F91592273673|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_elva.fev|3815|B09DEB5565EAA49A60CA4EAA3846A7FFA14AFCCE6028132E2BF41EEA7AB7B6EE|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_elva.fsb|338144|87E294D02B5D48287C959C09EF291FB185BB7242DCC1321CF66CC6EFBCD8828F|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_family_friends.fev|5591|FF8E60D000930D993E55497F507E1919713BB864319DB2B92CA159BC538D5093|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_family_friends.fsb|687520|71B73757CB49F7EF6790D3F0C2EB580A479BEA7341A61DF0A54FF5FDF94497D7|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_homeless.fev|6813|82600C6F40EBD0E5CE4F350C51CA912574BD3FD015B30959542FFC0014726493|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_homeless.fsb|1278816|03D0FBCEC1742CF8641C4F9E6B74C946185AAC8B0AD694A133D886494E0DF329|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_kids.fev|5903|6E3D21B46E2DB8E05DAA989DF23480E1A28971B7ACF564D19E25A39B43755CFC|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_kids.fsb|727360|0CAB59C4282270D327D9EE5F6C95EA1ED9FCD48F1B9935305528457B2C5D5EFC|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_nessa.fev|3950|D1438B8DEB60B352DE28415FBB777B29225FD1EDCEF9B9C29C486D033BD2B506|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_nessa.fsb|484448|83F2FB8FAAFF3B84979EC6831014EC5433D9A7AB01C2CEB5B8149F0D31C2B4E3|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_servant.fev|3451|AF0CA1A03402CB9D08D578C75D981E619311CF0E06E75E9669ABD1B4DA356625|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_servant.fsb|200768|944C9B602BFD4BACB55B130985AEA0947FB19A792857586E1AB152C702D1089F|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_soris.fev|18345|F606A77103177CA8847A64742065CDF1E3260EBAA426C40E9AA521CEBB4281F0|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_soris.fsb|4656704|7279C0AA67C4F3AB3D75E7254E38D06FF7ED91FD48184121BC7B4A5E79451985|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_taeodor.fev|4570|670A97AA1D90CFAF50BE7FD4B07D0B60A355A5FBDDB41B757883668FA709A52F|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_taeodor.fsb|541024|F5EEAD09844D4B84ABFA0D4F9E12916CB1C13144717812E3DC1622D1C157FF43|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_valendrian.fev|16765|1828C9139BF03467693A16D6DA15E98CC54E509E74E95A0A96A68781300D97D4|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_valendrian.fsb|4624672|1160BFB60BEA367A2775BBDCFA78173F2CD479FEDB4CB7E1B090769EF5C6EEAA|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_valora.fev|4757|C34B7B4A6A040D33936C2CCDDA6031D9B0F53285A540A49206066C06160AB64A|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_valora.fsb|850944|B9F0FE62F1234AA235FEC5F3EAD4BA4679735AAFF7264CD78AD79833B199B972|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_vaughan.fev|8148|CFB4FB572CE3D7C1697A55D93A6F03933FFF7C48021163B59D6367FC0421DF13|voice
+modules/single player/audio/vo/ru-ru/vo/bec100cr_vaughan.fsb|1471168|16BA6E6414703E3BBD3DCDFFD54DF89D4C3AADA41BF418DC263EE24ADF6DF76D|voice
+modules/single player/audio/vo/ru-ru/vo/bec110cr_father.fev|6645|1ACBD3FDE4138B070F441B8E809E19D66186A728B5E3062A34CBB351A70B9CB7|voice
+modules/single player/audio/vo/ru-ru/vo/bec110cr_father.fsb|1628448|DD5AFF6363614900A94D2A3DFF3BFA80683602724771D79DC1AB2BD33F36F946|voice
+modules/single player/audio/vo/ru-ru/vo/bec110cr_shianni.fev|9555|BE68FC26ED8EAF767B74B2437546F570911E7AD7E3FDD3AEEAB58F6B2DB0A3FA|voice
+modules/single player/audio/vo/ru-ru/vo/bec110cr_shianni.fsb|1927200|399500B4C6AFF988250202D64977ED94A3A199E9EEAEC26271036A58A8FACD5C|voice
+modules/single player/audio/vo/ru-ru/vo/bec110dg_introduction.fev|4826|515494C934AC9B92B80949F56CD2B78D2E54BD0342C693035C12EA0C44021C62|voice
+modules/single player/audio/vo/ru-ru/vo/bec110dg_introduction.fsb|156032|27BE6C97FED219474911CAA1FC5D70A0737935E8C178911101E259C6B24BB738|voice
+modules/single player/audio/vo/ru-ru/vo/bec120cr_alarith.fev|4673|8511471DF74FBCA486B6B3A2E26031E7E2780D44F4C3B188C95F55A791F28A23|voice
+modules/single player/audio/vo/ru-ru/vo/bec120cr_alarith.fsb|955936|E265F818BD1C614D102F949C6EF845F17B2DA91CC773DCA0C33F1EB3C82AAF80|voice
+modules/single player/audio/vo/ru-ru/vo/bec210cr_captured_women.fev|3654|F739FEA4C73C04CADB56C9D9ABEF5581E9A62EA65EE55E877C47229785686EEF|voice
+modules/single player/audio/vo/ru-ru/vo/bec210cr_captured_women.fsb|259680|CC74ACB6031AE4119B2253C132F6D10C41556D6E358EEDA9268B0663A0A17298|voice
+modules/single player/audio/vo/ru-ru/vo/bec210cr_cook.fev|3782|610953C2F5533F582DF7407EF629CEE674CEBE4D3E37D0363F628F92D14D5CCE|voice
+modules/single player/audio/vo/ru-ru/vo/bec210cr_cook.fsb|571552|D322504E0AA329E70D7058CFBCD96EF739C1CE98390E366C6D4DC8B9BE6818DF|voice
+modules/single player/audio/vo/ru-ru/vo/bec210cr_guard_gambling.fev|5808|5E19109F65807B848E4EF2578E4C6FE80ECD758F754F34387A84F4280766EA01|voice
+modules/single player/audio/vo/ru-ru/vo/bec210cr_guard_gambling.fsb|471584|1BC217BA15AD6BA8DE664DB7AA7131B8A85A4CC24C17A8195B70D27666712811|voice
+modules/single player/audio/vo/ru-ru/vo/bec210cr_guard_sleeping.fev|4295|79E73F91BF3671B83894EFF84B9DA8A74323A19596BE19E8F3A4B703FB82651C|voice
+modules/single player/audio/vo/ru-ru/vo/bec210cr_guard_sleeping.fsb|383424|41B20AD23B7691F1700D76CCF567EAE34CEDD9228F897EFFD25F60D9CC73E9F6|voice
+modules/single player/audio/vo/ru-ru/vo/bec210cr_palace_captain.fev|3496|CE7E76A9DD216480CB11C5CCA418AE669F7B6F9C8EAFBE89EAAC91E7D4FF9286|voice
+modules/single player/audio/vo/ru-ru/vo/bec210cr_palace_captain.fsb|267424|A5C02E5B35744B1B1CD678E1CCDD6C199D743D67AAC103969D547E66B9DA5162|voice
+modules/single player/audio/vo/ru-ru/vo/bed100cr_duncan.fev|11486|212DD50D8156B6BEC05FB6279D39222E9D1FBDE4A944ADD31B9556C9002D466B|voice
+modules/single player/audio/vo/ru-ru/vo/bed100cr_duncan.fsb|4135072|84B2ACF3013381064E3940EF18D659340ADBDD82C26B73A817B2B2D3F960449C|voice
+modules/single player/audio/vo/ru-ru/vo/bed100cr_tamlen.fev|11719|DAA69EE895AB30E4F0DF9ED1B53BFFAC39A2A5B98F562FEBE8A3A955D68B5ED2|voice
+modules/single player/audio/vo/ru-ru/vo/bed100cr_tamlen.fsb|3084960|7735E53792300942982E445B67B488B8EE51B1FCBE0B1DA7A8A3DC69069920D5|voice
+modules/single player/audio/vo/ru-ru/vo/bed100dg_intro.fev|5269|BB3F23B06CD463BD2B1CD0825E09721A137582A6E54D6FBC2B3153C4E1F71E43|voice
+modules/single player/audio/vo/ru-ru/vo/bed100dg_intro.fsb|282272|7808A08064D3D21CC2215CC776B71B1FF5C8ACFE27F92A0ED912960145E165FB|voice
+modules/single player/audio/vo/ru-ru/vo/bed110ip_tainted_mirror.fev|2958|1F2A4C10FD5AE63D0B6F9468E043FD5C047DDF56212709265B49889436D99999|voice
+modules/single player/audio/vo/ru-ru/vo/bed110ip_tainted_mirror.fsb|81440|FB169229CD732CF869DC15DA51FA99463C726EB05CFB15533E094E3E29F58B3C|voice
+modules/single player/audio/vo/ru-ru/vo/bed200cr_ashalle.fev|6091|34EDB32A19D7AAB2981F147689A887CFABEAE6C1662544F05B19FD9059CDF95A|voice
+modules/single player/audio/vo/ru-ru/vo/bed200cr_ashalle.fsb|1817920|38B0417C6A28DABF88504EC9BBA0A9FE806251EDE14A0715FDE88429248DB5A6|voice
+modules/single player/audio/vo/ru-ru/vo/bed200cr_child.fev|2966|A2E93F30C15A189BF4684BA148ADE0965C6A555395850E2ADE910701F175C437|voice
+modules/single player/audio/vo/ru-ru/vo/bed200cr_child.fsb|105280|A3CBD62827C0F64E6DE53DA09C81703DA757CC74117119EEB1D5C98D307D8410|voice
+modules/single player/audio/vo/ru-ru/vo/bed200cr_female.fev|3272|2F2A6C1449A4A5F5AF90ECCF918A51F5FD847D9C0716FC7B55D8260E4F4EFB88|voice
+modules/single player/audio/vo/ru-ru/vo/bed200cr_female.fsb|236992|D98494FCCA599849F9E6AFF0D47445D02247BF58B4B66EB1C1227546FBA22420|voice
+modules/single player/audio/vo/ru-ru/vo/bed200cr_fenarel.fev|5220|ED2CCDCF799916F1CB50E3A103360113216DB25E9AA7CF041A13E2FBB165E6DB|voice
+modules/single player/audio/vo/ru-ru/vo/bed200cr_fenarel.fsb|966368|07A412377F60C40E1ADE87B79910F5DB33263FF466390205F5782B511DDD905C|voice
+modules/single player/audio/vo/ru-ru/vo/bed200cr_hunter_f.fev|3232|13703113B54848F8F3EFF5A616CCE45E699CB446C7A4C8130FFAED4E134B06D0|voice
+modules/single player/audio/vo/ru-ru/vo/bed200cr_hunter_f.fsb|165600|3D6E37BE655FFB2C88BE21F6B8C73169F2E1422096C76D363685F7D34CAC8B90|voice
+modules/single player/audio/vo/ru-ru/vo/bed200cr_hunter_m.fev|3294|371145B1C95F319A85606EB9EB839124BDA61359653DAD52489DB980546B86A6|voice
+modules/single player/audio/vo/ru-ru/vo/bed200cr_hunter_m.fsb|220160|83ECA25661F984A79FCEA9B6460312D698F83C52247A405A87C21532CBAED469|voice
+modules/single player/audio/vo/ru-ru/vo/bed200cr_ilen.fev|4878|7A09AC06CF81CA2C043769ACD6DB1A006A2C114ACC3F212CF2CC3F44579152B4|voice
+modules/single player/audio/vo/ru-ru/vo/bed200cr_ilen.fsb|927296|57B0E37D2D89047637E03FBCC3FC85D7AEFF63AEB596FBDF9BAC43590461DE87|voice
+modules/single player/audio/vo/ru-ru/vo/bed200cr_junar.fev|3598|183EBD8C04F91C862FC91446118DFD04D322AC3825E7C5DC1257EC2B0A918435|voice
+modules/single player/audio/vo/ru-ru/vo/bed200cr_junar.fsb|378656|8AC7B501D589A81675D64C5822A8AC6A10682F4166CA26DC30C5155EF5DEFD99|voice
+modules/single player/audio/vo/ru-ru/vo/bed200cr_keeper.fev|8860|84F0F912BD4C967A544406F7A1DBDF209EC11E551ED98F34800345C1B0A4037F|voice
+modules/single player/audio/vo/ru-ru/vo/bed200cr_keeper.fsb|3434432|F35E8437E043B476E4C18181F2D878ADFA342A0384638C1DA97AD03D8DAA0245|voice
+modules/single player/audio/vo/ru-ru/vo/bed200cr_maren.fev|3716|3A3067BEB92FD0936D783EBE744D09BC9F364E1A076836BD3EB958900D9EB148|voice
+modules/single player/audio/vo/ru-ru/vo/bed200cr_maren.fsb|498400|033158C08BF09A016817BB9BC799523D2A1B4075DC4485FC4E21A88B562ABFD8|voice
+modules/single player/audio/vo/ru-ru/vo/bed200cr_merrill.fev|8180|EC79FB7A22B4AF93A4E4BA8327BEC5FCD445246F69BD0818BBAB5DD5A2C0F4A0|voice
+modules/single player/audio/vo/ru-ru/vo/bed200cr_merrill.fsb|1814688|F32104C25B0D5D22CA38C429E1D360AA236269E6165BFC4C5A9C3ADF1913D2AB|voice
+modules/single player/audio/vo/ru-ru/vo/bed200cr_paivel.fev|10062|D553E44877B92C0F654CBC9222CD0759FEDDD487EFE3CD43E82D6A71EBE22FA5|voice
+modules/single player/audio/vo/ru-ru/vo/bed200cr_paivel.fsb|3394016|A32404D26DE67C0F762A2F85EA17D0B23C568573797C4D5BF05F4A757B09A967|voice
+modules/single player/audio/vo/ru-ru/vo/bed200cr_pol.fev|4020|01DB40EB567F4E13CDC68D6A42DF13474FF091ECE636FF01D9F5CF44CF3B103F|voice
+modules/single player/audio/vo/ru-ru/vo/bed200cr_pol.fsb|713888|F09F9499C818D172D6BBDE0A72D369AF029D02D27A892479FCC5E709E1408AE6|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_apprentice_elf_f.fev|3098|1948E859290D20AB906024D27E5689EDF5D63D1F99358E0A893327D46067A200|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_apprentice_elf_f.fsb|101984|A55CEFF80473590E138527C38D74401EE4FE389C58C6A7FE764D703E7BD6918C|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_apprentice_elf_m.fev|3028|3764D9153717EC5B4A1D21D18823FD3DC3CF8F98496C1A8BC561C33FB1F44B0E|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_apprentice_elf_m.fsb|44832|838C686F23103790009206DBA9F4BD98DC46EE3E12A97A3EC4FE581AAFED81E5|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_apprentice_fire.fev|3091|DC05759F7A95B551D79B16DB64296F1A894DBF4C3466114EC90E3194736B25DC|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_apprentice_fire.fsb|62432|28701E4FEEA099A00430A5ACB5D605E61F9499B467B1D45639D3FEB5B7338B10|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_apprentice_f_1.fev|3016|9B39952594203FFB3036A504B69042F670CE260C14E87A52E1BE37C3AD7133C8|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_apprentice_f_1.fsb|84192|809321E79917B7A033DBA9E72ABB11B1B2D61C9EE12A033C4A254A397AC01C9E|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_apprentice_f_2.fev|2948|A2F697BF24E4EFD9F193C74AA2620E62E8AE68CD214AF65C5BFA1BF972DB1B2C|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_apprentice_f_2.fsb|44000|A64D3989A73365D254D5627500D5C103A524AD41492DBED7AB04453DDD8897FA|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_apprentice_f_3.fev|3152|799CE9AAE71AB7CD1E18D650E6FD11BE2D8915381360C45CD83EA8F141FAE7E7|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_apprentice_f_3.fsb|94688|33D2546BE2F6F96B9DCD9C2551D810264B826D2D87BC1EAC54933328FEF0EFA5|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_apprentice_m_1.fev|3080|281270B711AF761E03C02D78860E97FD3A3E1CFD7C12672C5E07704758E5E528|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_apprentice_m_1.fsb|75136|2CF88643679FB2B5FADDA5918609AB1B9112BC6EFDBBD07EA96C5A01866F761A|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_apprentice_m_2.fev|3152|D66D6349C4AC2AE2DAC54B317F5873949775F1AF597797AF489A4A652196B889|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_apprentice_m_2.fsb|75232|E1CB9077D7CE9B5D2108EAC8E1B0964EE69408EA9F99CC75FEF3B5D70400E08E|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_apprentice_m_3.fev|3084|BB9C4D6B9E4D9BABD2202F4649ED3A07D0C86888B296332266BEE51198E3CA8E|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_apprentice_m_3.fsb|59296|96868B4E15A5A26FDBB19989FF60EAB7DB0B3349B495893B91825637F5EE03E5|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_apprentice_stanley.fev|3112|D183B7BD138FD2FF194F03847BFE98A8E350BE4A4F0120D98417AE935095EFDE|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_apprentice_stanley.fsb|56416|116FB10FCFB52900E388A6A0985E9731E31E4598FB8DAD24F8AA8BA6D8C2BB4A|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_bloodmage_chat.fev|3152|332D3A2395D2007D73B30B6D82E78705D7238F0369DF4B5F8886E25E91FD45A5|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_bloodmage_chat.fsb|82432|2C774D2F2B647034B7A1AF269755913EF8EF7EDFC6F6B3ADDC0D44FE363A4BC7|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_child_f_1.fev|2923|43487054E1B21FF47913C00CD9FEF31F1A33B1C11F41C99E2B2CBB4C66415B42|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_child_f_1.fsb|45216|A555E42C07E4E69F5F213B135692DFA4BEC3441CDA20BDF6B36460FEDC7A36B5|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_child_m_1.fev|2923|3CA856CF74FF1EAB3908E8A1D3609D246BBF72247D969DD08FE5BE28813DF9DE|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_child_m_1.fsb|39200|B02D40305DE7EB102019A9BDCB0CFF5EB2D70A8A7C05D00284225B9132EC1CC4|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_child_m_2.fev|2986|231EDD254C45BAAD88E4438EDF812A0CD2F1BEDDC5E63FC6A497165C5B477188|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_child_m_2.fsb|76480|E927F3B0F7025159956CFB18F5DFB6CDB04490B242B474A80D24EB3F3C99FB39|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_cutscene_blood.fev|3140|4D5C31EE73E1C7369196DB4CE3A7257AAC33815ED7F64D9E60606DC9EC468751|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_cutscene_blood.fsb|161120|C7139D740F379DE102783AF7D6613FBCAFB15317359921783528B5952DC834E6|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_elf.fev|4795|382D49F431DF1A05C57934AB2CD8429B2BBF371160B46CDC6082CBD4693F92E3|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_elf.fsb|865248|73E4721763DF4235137D1B5046CE52AB73A306FABF837FD9D415744E28347537|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_harrowing_chat.fev|3356|B6C53556082C27AA7161ACBF82426E021829156C2C782ED3DDCEB640A758A5E9|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_harrowing_chat.fsb|166944|AF48C322DB69210B622C40F27680C14C674EEDA6487629B6127330B981BE1AF5|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_jowan.fev|17303|AD50981EAB09534A6A718342836810B323A8AFFD369F4FFA35D5363CA3E291CD|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_jowan.fsb|5348352|373504E760F358BBE0587A00922127E2086810AE17266465B1E7DCC3EE25D488|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_mage_f_1.fev|2918|7D502791B1EBC8CED1085C244BFE3C808A53842322F3E3D44C124A6D13460C9A|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_mage_f_1.fsb|55744|B38A66B84C09FFEF7664E052F0BA754427BA06D73A282C491FA9A705E1E76301|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_mage_f_2.fev|3042|0C65F6553F14958CCA10EDACAF803DB11CF4813D29AB676C80D346D246E7A3B0|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_mage_f_2.fsb|87616|42F03B99A865BC72F9105C6BD04D480A9EB3993CDFF2D81B09DC51B8D1848465|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_mage_m_1.fev|2980|F7BCA05B6520F357689A5D16DCDFB51FA6123C45B874679E02D364D35BE4F231|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_mage_m_1.fsb|102400|7A802C5140A80C9BFC74A94224D769A06293B6DF204B59DB2E292EE61AB98D86|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_mage_m_2.fev|2918|792DE9B51F3662748D4397E607E28A5BB75E6938C5586539ED8425F320AB34D4|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_mage_m_2.fsb|42784|2202CCD5B93983640D081FBD76180ED47F785CCE368D5D96443AFBEED82DBB36|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_mentor_1.fev|3662|D158B5317A79EA7AD35E92F0E782B90DE82BE102C22F7F49BD6947B04522EC9F|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_mentor_1.fsb|289344|90A251EFE52B247DCFF29248CECE97DB5EEF30B49618FB1D16F566C7AAD4C715|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_mentor_2.fev|3972|BF4A8AC3F0610BC30F59CA2F5D9E52BD5EB45BC448DC42E3CDC6B514CE46888B|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_mentor_2.fsb|340480|9E4DACF52A53AAE548B107FBA3C1E7D1DA10E04FD248558C44AC0128AFE5D24F|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_mentor_3.fev|5006|CFBC1A16840DB086D5748CBE44A07E93D894CD548B1E034E6658C7EA2C1EA895|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_mentor_3.fsb|196384|00680CE638AB6E160DBB311B5C3026F18FC1D9155A4BF5AF569CD2E15E4A69BD|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_sweeney.fev|4725|9CCF9C8739D73951867CC4B063734ACE4AEAECD73A157F5E58FEBD66D35D7474|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_sweeney.fsb|976672|5B53FF7300233A39EACF8DBC009B2978981F4B1CEB1A4993BA9EF3F094D07FDC|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_templar.fev|3202|7D5E9E1F5955DA08902C20DC9E756E5FEA91C8D67F15B507AC606EE5161A28D3|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_templar.fsb|82656|0C26FFE55A89687E8981DC1748F134DFD4CAC34B029508065CD1A0FA7EFDF6A9|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_templar_doorguard_1.fev|4124|16366EA073D98E55B927F6EEEE2E0BA9D89037FC0DFA1071805030C46243BE75|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_templar_doorguard_1.fsb|292544|6BF26C364F52B3C718F23D30952A8A11A259C906C5D317C11617EB5EDC418850|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_templar_doorguard_2.fev|3119|9D2F2FFACA0AC170BCEE815139D5D6C938A4898577A6E5DDAB305F208FFCDABE|voice
+modules/single player/audio/vo/ru-ru/vo/bhm100_templar_doorguard_2.fsb|63104|4222FFC7F4963B25FB31685295C0E6FD380EC2782EA58B93283E0D7ECCBD815D|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_grey_warden_mage.fev|3641|F61391BDF648A113099FF35832F7C302DEF8CD09AD49DD35CDD1EF1662133F77|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_grey_warden_mage.fsb|373888|CC8BAE519D58841F625C5FE9FD2FCB1051E7753F49DCE91F69149C0D803B0968|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_keili.fev|4436|0F7AA954A6D776881F300D67E40DA01A993B3777E2F73F3FF91D9865E1CC5FB5|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_keili.fsb|815616|96AA904636DA6D62036F0F87C7E6F0EDE2E68A905BFA35E0D85681B32207D748|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_lab_mage_1.fev|3231|AC3F767A80924F30D9B5563EEE9330538FCAF95AB19B5810E3D0CFC0AB97B886|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_lab_mage_1.fsb|173536|20B9403F8D14DD83B2469992CCE1C7E5257A3B053B9A750262B773DAB8F617CA|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_lab_mage_2.fev|3679|D04915688BE311983351DA6C24EA48E5B35A5BDF7F452286E5CEAA18D8F994DD|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_lab_mage_2.fsb|416096|8AEF7A4E32D45579550A8E5DC17A255C2F54570DF6A4DAB1E6554ED6BD6AA205|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_leorah.fev|7391|1DDE4018E00A50F15BEF5BD00E707429EACA0A436C0F3864E0125DDBD9DDE66F|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_leorah.fsb|1993056|93F621DC1E82785F0B3C0CA4D532BF680F4B97D076A010B87AB5BA2187BF217A|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_lily.fev|3773|6B006BDB9778F553C967CBF201D8900ADDBF39DF3CA6A964306838DE9C345637|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_lily.fsb|400576|848E2600847C276B0A1FB5AF8A8ADF6158B9883945CD8E47D05B43C687A3A3B6|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_niall.fev|3906|65D0CC4388497E0A87EF77CB9E500E67B4CF5CBB16379EC41E60217AB7CA00DE|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_niall.fsb|410304|4C92CCB2A8E69960F556A8AEE4E54107802875D739FC5276236DE1DC62CFBD1E|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_owain.fev|4778|B4D7B36F98E18131A08F5000A2AF93A9DE62FCBDC9471A22FA9294FD9DFF5748|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_owain.fsb|745600|4151DB7A469C2265540165F20E9FE6DFD24FA07C7269A7C33F40078F0C3CE133|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_room_mage.fev|2860|E91118423E041B5BBCF06C2CDFB2CBFDA914D8B5B6A03E85FF20CAE0CB88C265|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_room_mage.fsb|48000|BA134BB071B566F3033C1762038419D3469492A188D115B00DDAC07469BD76D2|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_senior_torrin.fev|5271|4EA732D17D6E4BE7B71F93DB74DD09A41339BBB45E76EC48778DBEFC6151D356|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_senior_torrin.fsb|1328256|8E1F204DB26BFDFAAD44649836F6554386315E11733435A61347F38F9DD400D0|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_templar_levelguard.fev|3040|6AD1308A91DA4039BAD1232A6E8E0585DADACF71608147C102E227A46FCA2A57|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_templar_levelguard.fsb|51520|E72E81BBA654567039A961FC1989222D3A2DACEFDD5027B761D55336A1B6DC60|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_tranquil_f_1.fev|2872|33B106D9BD1E01037EE90F5316B0A5711567EB47C3D7E6220A9DFEE8684599CC|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_tranquil_f_1.fsb|38880|B23F2AA8992DCD6A1CA7EF5DD846FE06E161B86101D1879716F88B6C6C151210|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_tranquil_f_2.fev|2938|754E1F616E50C68589DA9B3056BBA4BCDC07846AEA78992898129C329B9D0D12|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_tranquil_f_2.fsb|45440|3027A55294DA8454078B5C10A7C45E070C5E856FA5C78ACB3437A64637ED0B59|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_tranquil_m_1.fev|3004|6F870B62855D2C224C0D0B7AE8EF7DD12FE07AF2F290912CF38C42E6F40944BF|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_tranquil_m_1.fsb|89696|CE20C545CA5DA0DAF9CD0C6167B100E01BD149E7B439F62E3480B58F8D969232|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_tranquil_m_2.fev|2872|F64F40AEA01DEF9D5E3F9CF4B29F5937B0CADE17398F40B87D1A5E646DCCDC8B|voice
+modules/single player/audio/vo/ru-ru/vo/bhm200_tranquil_m_2.fsb|20896|16725D7E0DFE436D957FA2BA3FFBA660103CAEC5AF526B5A11CFB8D9517DDF4C|voice
+modules/single player/audio/vo/ru-ru/vo/bhm300_cullen.fev|4627|8267B315FBE62B23A0D848A0553B479E2B9263C971A7A70BA57878665003CB3F|voice
+modules/single player/audio/vo/ru-ru/vo/bhm300_cullen.fsb|707936|5AE503918A0637B444336A65B830E2574E82300A0AB529BE965089736389F2B5|voice
+modules/single player/audio/vo/ru-ru/vo/bhm300_duncan.fev|8975|CFB16FD0CB8D5B140D82EB5AFCD3EAD612A8D0701B054390874A5EE78A654F48|voice
+modules/single player/audio/vo/ru-ru/vo/bhm300_duncan.fsb|3158208|305668432707848A99C2A57A22D1448467CC8A77A4177EAB7236B7DA389C431F|voice
+modules/single player/audio/vo/ru-ru/vo/bhm400_greagoir.fev|3352|AB6568966080FF509CFC423CC6D53DA6CA9809C38FE9FFF57D7757142CAD8E4C|voice
+modules/single player/audio/vo/ru-ru/vo/bhm400_greagoir.fsb|393824|8F508AEF9DB35C0F6AECD1DA57F3B2AACCB367BA6B80591809CFECB40C58F445|voice
+modules/single player/audio/vo/ru-ru/vo/bhm400_irving.fev|18259|599D4E85094C0E5F7CD0AE6FF8B93B334118F4088D4A4795C2D2F6ACBEB66F9A|voice
+modules/single player/audio/vo/ru-ru/vo/bhm400_irving.fsb|8633696|745CA6422CCAAB7B608B22DB1BD213EEFC93BA77C633A4C1FCBA6786B225F51D|voice
+modules/single player/audio/vo/ru-ru/vo/bhm500_cutscene_harrow.fev|3288|673608C0122E0D9BF034E69A39F2AA4D832A5B57DDC9D55360D613B9A032DD95|voice
+modules/single player/audio/vo/ru-ru/vo/bhm500_cutscene_harrow.fsb|214400|7E643D947F016A0FBE611EC1B3CBD7DCEDCD5EFE473D0FAC881D3238BF09F2D2|voice
+modules/single player/audio/vo/ru-ru/vo/bhm500_intro.fev|5188|8ACC4BA9A2AF555260E0041726378931E371BDE6E8DDBF658B09D8940F8E7568|voice
+modules/single player/audio/vo/ru-ru/vo/bhm500_intro.fsb|264576|7FE439E01C106C92D03218F580F71D27E6B7211561D4486C74DDED8DA1574FD3|voice
+modules/single player/audio/vo/ru-ru/vo/bhm600_demon_new.fev|16930|3B378CA7C4A39D6FE8B6355B025ABA7B581D66D1320A5FF300357AA907374EE5|voice
+modules/single player/audio/vo/ru-ru/vo/bhm600_demon_new.fsb|486944|6287A4D50C37C8B4524655728969AF6F39EC993B1724D1469C64DC74734188B7|voice
+modules/single player/audio/vo/ru-ru/vo/bhm600_mouse_new.fev|15449|8829EEFB84444EB91AC68730D23473EDEE819963B3CA9D5D7EE41915B1C29189|voice
+modules/single player/audio/vo/ru-ru/vo/bhm600_mouse_new.fsb|3557664|1D2896ECC23E35152EE30216845F08C67C49FE0C7359AC7D494F09495DE0FF87|voice
+modules/single player/audio/vo/ru-ru/vo/bhm600_sloth.fev|146347|E7CE7B8D9263A29D3A8E3F4A34D1DA6C073CFA73720ECA3C1C18D432013032E5|voice
+modules/single player/audio/vo/ru-ru/vo/bhm600_sloth.fsb|12797280|C46713A6069424766EA9ED76D9EEBE4CCCBCFEE7A6CBCD4373DDA97BA52677BA|voice
+modules/single player/audio/vo/ru-ru/vo/bhm600_valor.fev|29633|37676E70BE9AF3F9E182F5FE879914772F0D06F10EA663FBBDB43FF5E28A6008|voice
+modules/single player/audio/vo/ru-ru/vo/bhm600_valor.fsb|2094464|4410C3F9F714A8F22C70DA22849AE05ECE43780155D43A738A012B89660693F7|voice
+modules/single player/audio/vo/ru-ru/vo/bhm700_bookcase.fev|3317|99B21FA7D585A9F02D4661EBEF88FC0DA818ADB0EF9D13FCC6087B51699878FA|voice
+modules/single player/audio/vo/ru-ru/vo/bhm700_bookcase.fsb|159840|DCD8ED8A1A180064A25E22F93E07E8A21C014BB762B82245F28447B87F5420F1|voice
+modules/single player/audio/vo/ru-ru/vo/bhm700_cannon.fev|3540|A5FFA5C2B96C88FE478A1A19127139DC74A4BB1BFE2ECA61D8D3C637233FFEEF|voice
+modules/single player/audio/vo/ru-ru/vo/bhm700_cannon.fsb|235200|55915FAF8F87374C9709C05ED448E1D6FCBF59D7913D530DB55697B168F5F26E|voice
+modules/single player/audio/vo/ru-ru/vo/bhm700_chest.fev|3011|97A016D50AA152CC4FED279CF3580C3FC38EC0F0612ABA1CA50CC5FCC45EF4D2|voice
+modules/single player/audio/vo/ru-ru/vo/bhm700_chest.fsb|86432|40C3CF0E1EB6BF74568D92AF0B6AFAC0836D7AB83509109039949232329331D5|voice
+modules/single player/audio/vo/ru-ru/vo/bhm700_firstdoor.fev|3466|4152B27370444FA4B2E75E612F3946836EEC7A4039256E54F22119BAD5A69F75|voice
+modules/single player/audio/vo/ru-ru/vo/bhm700_firstdoor.fsb|289792|2C5B60CE98AEE638B159DFDD55D28F298ED0B15138D5CCA24399C1B361DFEB06|voice
+modules/single player/audio/vo/ru-ru/vo/bhm700_phylacteryj.fev|4124|2C9428FED17F04608E850F0C6FF1EF441BD6068D2A9A5577DCF09BADAD53424E|voice
+modules/single player/audio/vo/ru-ru/vo/bhm700_phylacteryj.fsb|509632|513D7284E662975B375C320DED3A03B2210175A30C4574502C72A1138408261C|voice
+modules/single player/audio/vo/ru-ru/vo/bhm700_seconddoor.fev|4111|7BA9400ACAEF5F8ACDB1EBA3022D84A0FB09DBBB93CB54C869B69A5AE98AD6AE|voice
+modules/single player/audio/vo/ru-ru/vo/bhm700_seconddoor.fsb|467904|E06FCEDCB499CF1FCF421C1A9FD0B68C1FA0DB97A405BED87F18E5BDFF74BD99|voice
+modules/single player/audio/vo/ru-ru/vo/bhm700_statue.fev|8174|A6911CED1D5F85F6BE5A2FEC94871290FE4C9E5A227154AB5C60D4FE11A77447|voice
+modules/single player/audio/vo/ru-ru/vo/bhm700_statue.fsb|548736|6AA5BB34CDB2F06813811CDEFF17C3FBF1089AB4F38F34CEE88E81E2F3B3B0A6|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_arlhowe.fev|4454|7A9A096953029F0D89FAE7A43A28E1A9C34A0A65BB1F424BA2474177164B97E1|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_arlhowe.fsb|757792|F508838E35CBE34A94300CC9940BF72747231558F8D525ED8EFF859268A1E5A5|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_cardguards.fev|4003|7D539820256AA362CDDB50A7A884F307FA2C3FCF15CE60A8BF5224AF20B69933|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_cardguards.fsb|311648|969180D7BD81158E8B440EADB8FC83FAE7B62272B3F817EEED7CCF75F2E4BF17|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_cook.fev|8171|78979D943F5F0FAD5D87446A8F176B1B8CE209113A0176B0B28B4620262FBD26|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_cook.fsb|2920256|130D6F7824511FE3C2F6C5D263091BD4C2F89AD84CEC5EFB136629695823ECC2|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_dairren.fev|6442|7165B416479C7E3F8F42030BD977CC102E1BD39AE7121C2BBCC854343218989E|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_dairren.fsb|1923904|B59DBEAD94EF2C30D7C3B44B080DC2E270D58695403870050B5D596BABEECEF2|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_duncan.fev|9456|D32F62620966AB8C4A7A776691D9B657BC5A3F57EB51996A8F32B8B9E4489F21|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_duncan.fsb|3280160|E4CA832CBDEB15E74263563471CE0B3AD3F4D020F5B2706BCE8DBE2863270987|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_father.fev|8762|2F983D3B266517BDE60D756A59363AEEE0FA19EB2F705432586B281D4604F116|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_father.fsb|2747936|26E3C3B645FFF33B7CF3D16F321CDB67258CDBADEDD7C54FD8979357C3362456|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_fergus.fev|5979|DDF742A7C2802DD98621E05E062A8BA0211C2D60B2E68011E2CE3086BAE78967|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_fergus.fsb|1244288|0F3393A961B85A871EA41CB6FD1EF9C858EDBC8994729FF79D4CEAC8F8C73DF2|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_gilmore.fev|8646|1C6881DCD5BF4761F6D9C205EB558443EF566D90225624DC790F7E99E1BBD5AA|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_gilmore.fsb|2157344|6BDF4E483829CB17870028A3AAE0E4A77D097CD50B91B836637D0B184BC818B1|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_guard.fev|2907|234B8158BDCD1E7946356D4E4DC6960C8236154E865F46212C62E818C1DBA5CB|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_guard.fsb|19520|59A87F1C0D29D05B174A27A72E84BCA1AA3E34B8329D82479E74AA4606F085DA|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_guard2.fev|2918|354313B5A845956AB0CEFE7C2B4565E254BEEA6B31F7124187B44E781AB614F0|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_guard2.fsb|28416|EBEA79F3B75D92AC82613414FD2D932B2CDE130CB29E29B0845CA8CBC76EB6F0|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_guard3.fev|2918|FA84094D3A90546E0CFD7BFCD64D669CD9165D7AE57B3858F6864CA6AAF5A3AA|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_guard3.fsb|25760|169C0BDD65E2789E0BD8CD90807FA2264389FD3E26B73BCB7C578F5B6A370002|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_howe_guard.fev|3647|D27E84EA4A5FE07551BA7C44D0232B36EF073B914AE9779369E37F82B071DD57|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_howe_guard.fsb|170976|C92CB8BA7A0B20689BAD216F36150BFF154B2F94C7FA6D0F73068F8BBC250445|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_iona.fev|6431|AC22467E3A7709BBAE949D785946E30D7B9036334A468DD75D3AB7EE3842209A|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_iona.fsb|1380384|A8880811F43B9D64F3ABCA2C87C18DFD87383774D9AADE5781F3936484DC119D|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_library_browser.fev|2892|891A1E75764C34550577BEA6B073F03C6A0DD18FB6955D4F22160CAAAE1C7E39|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_library_browser.fsb|12960|15D3659F2975C39B1BD89CF9FF0A42A14FAB75CCB43982B4C404D6322EF0F7AC|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_mallol.fev|4577|907108B71A3E9E07B3117E954C41A11EBCE08547B9D7586A50B9093E474EB88D|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_mallol.fsb|1379520|799C4FAC1AA864CAF7B46DD8079CC5E8AF28732BA947C81B23FA8DA196F4318B|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_mother.fev|11971|5130F8FD6395C5DECAEA07FB3C0B99A887B03F20DD3A41B010905343BB1B421D|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_mother.fsb|4150944|94D28BA565AAF942BD5CD7845E0CA4CFEE0FF886FBC3FA933BE0E90D8C6E4606|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_oren.fev|4331|61231798E018E51B9D50706CCD6F51980C609DB3364D027BA6E65368226F3A94|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_oren.fsb|498272|5C4FB05A786F5B18EA6B3BC93F534F3238722E63688DA0173F3C29BEC6ECB045|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_oriana.fev|2794|13154B0519853DC83E3947F189AD7774F32776EDEFE31B6E40CA055F33CD247D|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_oriana.fsb|21504|823688B1DB316269AB91ADD4829B5850237419BD7F068A2911574360894E4005|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_scribe.fev|5483|0FEF844F55108E68C54BAFA55546CBCC4B032D854B99152A88D89BCAC3F5BA49|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_scribe.fsb|1751264|4C3C41384D2CD47506E23D65C4CED016717FE9F3E724F9BF3FCFB0561E2F8F8D|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_servant_f.fev|3242|B0B75B09EE609996699406A1ADC7A3A0A89DD273A70E70B340DF27E931AAA91E|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_servant_f.fsb|146208|258983863C469252ACD2A464C2FACA126AF2CB8FCE346466454DFAF626ABDBEE|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_servant_m.fev|3242|E4F63BBEE0FCF002CA632B3EDD5B736291200572E175821C6FB5D083E8CAC915|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_servant_m.fsb|164704|90074617EEF8804E1BBA280F74B26429CFA2CB0B7F22B87E45FA78A436ADD22C|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_squire.fev|3032|E1A0D37794740FDF92468B6F4A0591F303DDDDC459128961FCE51094922CE012|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100cr_squire.fsb|109952|2E46F91F58F7AC3929E8CEC39F7655851F0D8C2B421A14A5BFA7B0833AB067AF|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100dg_introduction.fev|5716|FD1A8D785C2ADB7AE7B6A17BE327591CAC2C763DC68362861BE9EF3B95D6AEA7|voice
+modules/single player/audio/vo/ru-ru/vo/bhn100dg_introduction.fsb|246112|9A3D82960929703A15808AA039ADA76852B347E48413EAB793D04AF2EEDA47C9|voice
+modules/single player/audio/vo/ru-ru/vo/bhn200cr_fearful_f.fev|2927|441F1EC45D940D9304D828E634859D1B16186AF0E5116318CFC2B5CA638F44F5|voice
+modules/single player/audio/vo/ru-ru/vo/bhn200cr_fearful_f.fsb|49760|154B88A9A895ABB8BE11BE767300AA3826A9F225E255B76A75BF01CC835D7FCE|voice
+modules/single player/audio/vo/ru-ru/vo/bhn200cr_fearful_m.fev|2927|008A6EB86276343B15AA9D162BCDE73F056AEE2729482928237472C41817AB34|voice
+modules/single player/audio/vo/ru-ru/vo/bhn200cr_fearful_m.fsb|45440|0A0ABFFBF14CF9048E9343192FF01599001AF354D13B4DD58108F7D041F3D178|voice
+modules/single player/audio/vo/ru-ru/vo/bhn200cr_hall_guard.fev|3202|928FC4B11FDC8CF08A6B708045D1F46A309ABF42D15968CEBA0BB8CCEF42A004|voice
+modules/single player/audio/vo/ru-ru/vo/bhn200cr_hall_guard.fsb|46752|5C66674A14DC9F557EFD5B76AD5320B2F88D6F7AA958A6A2277A77F7F7D5D50B|voice
+modules/single player/audio/vo/ru-ru/vo/bhn200cr_hrandom.fev|2978|90F63F6E7BB5817EEA84E57B39F346B3A3BAD5F7A34EED3F1C10A733D097FF7C|voice
+modules/single player/audio/vo/ru-ru/vo/bhn200cr_hrandom.fsb|23456|5DA4864C55EE8367FA11CE6957D98C6DAF2DDD4CA608D557673DC96BD3FFFB66|voice
+modules/single player/audio/vo/ru-ru/vo/bhn200cr_hsoldier.fev|2798|666F4100572DD4F5C48855960319F469BB232EC968B2501634C7A453A31F217C|voice
+modules/single player/audio/vo/ru-ru/vo/bhn200cr_hsoldier.fsb|9984|661E9A8F31BB0D2FD1F86A4B4984F26563D26309ED55A176F0FD850B9BB530C7|voice
+modules/single player/audio/vo/ru-ru/vo/bhn200cr_panicked.fev|2984|63604550D00AE3D5EF7F2B20FC454677E6220C830EA763D763D62EFD69BB66DA|voice
+modules/single player/audio/vo/ru-ru/vo/bhn200cr_panicked.fsb|64736|C7E042736A872488B2BC609BDED7F5410E4CA23B967161E49B2A57ABAC236E27|voice
+modules/single player/audio/vo/ru-ru/vo/bhn200dg_bryce_cutscene.fev|3466|332D2488A80BFF05324815181B393147FF1D8E5919846E48572CBF7A6DF70634|voice
+modules/single player/audio/vo/ru-ru/vo/bhn200dg_bryce_cutscene.fsb|38496|0A21BFD6EA46BC1C41A8D0794FC8F2D704C342491D88F61EEEF30E03DE8DCA57|voice
+modules/single player/audio/vo/ru-ru/vo/bhn200dg_farewell_cutscene.fev|3119|645301F92B849661ACC82B0EAE7AA931B55A5B623BA35A304C1612F2B015EB33|voice
+modules/single player/audio/vo/ru-ru/vo/bhn200dg_farewell_cutscene.fsb|120256|CA5831C8B50E418208C04023C56B30092925100B129DB715FC2D3C77A4F955C7|voice
+modules/single player/audio/vo/ru-ru/vo/cam110_reaction.fev|4466|983BAB29BC1B08E3C55BA09213927127869314B5CB6103C66D80E2ACB92526B0|voice
+modules/single player/audio/vo/ru-ru/vo/cam110_reaction.fsb|251744|BBF75281F4FEB7DAD32EF5151D00929E5ECDACE7839E388D77ADEBEEAFADEA36|voice
+modules/single player/audio/vo/ru-ru/vo/cam110_tamlen.fev|5078|99C65E3642A7D9A460BCB9F582EBDB8D936B6430DAAAD35998F14670D9DC2243|voice
+modules/single player/audio/vo/ru-ru/vo/cam110_tamlen.fsb|483232|0D47CB6710DBF86E3EDD239E3C8F2FD5CE30685D73D63BC2C435EE638936581C|voice
+modules/single player/audio/vo/ru-ru/vo/cir100_carroll.fev|7810|0EED8E77968D33D71E377B479BE534509F597D614D95672086F4F9ECA60A4456|voice
+modules/single player/audio/vo/ru-ru/vo/cir100_carroll.fsb|1881056|588CCB0A79B486FFC728111EBC05840660CC0D118AC44BFF1215F6B80AE0F212|voice
+modules/single player/audio/vo/ru-ru/vo/cir100_kester.fev|6392|6C9CEF0546F17F7DCE6638B41710906BFD531DFE7F9A87E484368637293C48FC|voice
+modules/single player/audio/vo/ru-ru/vo/cir100_kester.fsb|1643616|DAC282FC509409547369D33C96E094307E423C6FC822E6E96B22B51F6E9DB62A|voice
+modules/single player/audio/vo/ru-ru/vo/cir100_memorial.fev|2856|88377955BBE59DBC05B77748E077EEECADA6968A6F83D0571E29AA5141F1A2E7|voice
+modules/single player/audio/vo/ru-ru/vo/cir100_memorial.fsb|48000|EE7C94B4C5E16F9C87AA50C0F2B4762EFCB118EEE379CEC3A43E89F90D891881|voice
+modules/single player/audio/vo/ru-ru/vo/cir200_greagoir.fev|23028|A69137D7A5DC11E48D9FB4AF0F56AFADAC1361204F90A92A47481BFF8C3DBB42|voice
+modules/single player/audio/vo/ru-ru/vo/cir200_greagoir.fsb|8604896|68430AF33092B28567731F5FA3A47A3BA4416C04504007C4C06DCC99EF82AD55|voice
+modules/single player/audio/vo/ru-ru/vo/cir200_keili.fev|3509|4756D9AD78ABD83CFA0FA07F23A8E5F648F285C0A8DC894B8D63EB01D04F303D|voice
+modules/single player/audio/vo/ru-ru/vo/cir200_keili.fsb|378304|211EAD0B98B02957AA0E6F24571430BD78EF8B736316456D55EFB1DEC63C0314|voice
+modules/single player/audio/vo/ru-ru/vo/cir200_kids.fev|3692|962BDD69C463D11E7F3DB153E93A7AF399451079E820034C55A2BDC05C210283|voice
+modules/single player/audio/vo/ru-ru/vo/cir200_kids.fsb|177760|94897BAEE92221FF405A7E3670C1E74B7407C4C8AE54877887010D217CE8FE13|voice
+modules/single player/audio/vo/ru-ru/vo/cir200_kinnon.fev|3529|B79BD4B09295219B28E657724E4440ACF4DD6F6DC2E45383CCABDCC604A89AFA|voice
+modules/single player/audio/vo/ru-ru/vo/cir200_kinnon.fsb|310656|FC7A1561DC8A4E17A39716BE8B7CB49E289F346A69AD781C34109F88D3C5EFA6|voice
+modules/single player/audio/vo/ru-ru/vo/cir200_petra.fev|4022|678785BA8C496F3C1185656EF3561E8AD2B8EB9E8051C4471462426493F91956|voice
+modules/single player/audio/vo/ru-ru/vo/cir200_petra.fsb|549728|D86A513531B2CE074804870934C1D7EC4EED62431AFEBBC865804BDD85704D8D|voice
+modules/single player/audio/vo/ru-ru/vo/cir200_post_mages.fev|2992|7447274DB4B4218C464E9051F7E90B62C459DB4C8FA088427BB32F0B651DDE36|voice
+modules/single player/audio/vo/ru-ru/vo/cir200_post_mages.fsb|92832|0D96091B89E78412B9AC405311CE177C59110C17677624E27CF9DA33E57F99B3|voice
+modules/single player/audio/vo/ru-ru/vo/cir200_post_templar.fev|3070|B2AB71FEE5A377BDA70BA65C3E5180E33D4A710D2D3067C41A64FD5C139F2397|voice
+modules/single player/audio/vo/ru-ru/vo/cir200_post_templar.fsb|102272|2B0D1FA0403CE9FFA5309B7CB43A3CCD1CC2BBE7A7C51E0B10BB9ED6D9482656|voice
+modules/single player/audio/vo/ru-ru/vo/cir200_shopman.fev|3202|90D41E9F6F94E0F57997E2CC1931495F70339E5D79815A1D54146BF4DBB1230D|voice
+modules/single player/audio/vo/ru-ru/vo/cir200_shopman.fsb|151744|2AE1B5002000CFD394536E37CCF33BE4FA9E6760D56BCD2A219A24E36D29EFC7|voice
+modules/single player/audio/vo/ru-ru/vo/cir200_templar.fev|3499|B63B1BBC279FF075D6076797031083C6821F19AA009E8C666FAB76459D17EE76|voice
+modules/single player/audio/vo/ru-ru/vo/cir200_templar.fsb|249632|53AB9DAF8ECEA59D6FF16FFF70AE6B99CA94591F5E24586127E03F63C18DAE4D|voice
+modules/single player/audio/vo/ru-ru/vo/cir200_wounded.fev|3096|A8E3B83BF68FCDCB90A4BFCADB39713D135862DBAE79B1C65C371A3A0736D6EB|voice
+modules/single player/audio/vo/ru-ru/vo/cir200_wounded.fsb|88448|620F67C65DB5C918563D981C9F9842FB31BD155FF83F7645BF7A1E07C6CB1E72|voice
+modules/single player/audio/vo/ru-ru/vo/cir210_blood_mage01.fev|3062|77DA1E0F8878A6AF49E3440D9C8097B495FA95C5B7F89F18CB1CE92B2B094087|voice
+modules/single player/audio/vo/ru-ru/vo/cir210_blood_mage01.fsb|85920|74A6C349AFD0B4675ADC2883E491E84B0F09BBE111BC5F1094FB6CBB1F753903|voice
+modules/single player/audio/vo/ru-ru/vo/cir210_blood_mage02.fev|4660|86478F7A368E5801FDE84FFA323FAD5791A5915157C5CC50A0D697D4DFFDECBD|voice
+modules/single player/audio/vo/ru-ru/vo/cir210_blood_mage02.fsb|993984|95876D24B2C73F8913C0DFBC5BAB097D1F0FEC0AE6B8A5C40585992F98F34B0F|voice
+modules/single player/audio/vo/ru-ru/vo/cir210_gentled.fev|2789|414E272B3DE1C1BD4EC120D47608D291E5995A06A0A515FDDA595E75AA30BCE0|voice
+modules/single player/audio/vo/ru-ru/vo/cir210_gentled.fsb|15264|FCEE5FA6CD5330B673D449D61F5BA29E5D74B12D6A083AF3278F09FF49D316BF|voice
+modules/single player/audio/vo/ru-ru/vo/cir210_godwin.fev|8660|4DA0766DBD37130A02313EF2041C2BBF3CA20D2172D5741A5FB52FD05168B381|voice
+modules/single player/audio/vo/ru-ru/vo/cir210_godwin.fsb|2732640|4BE4FB047BA43D0FD66504E12990B5F753C8C412409E72870B9872E98E820423|voice
+modules/single player/audio/vo/ru-ru/vo/cir210_godwin_closet.fev|3645|5A6FD9A74A7F6BC5A0463860A081B16D437EE0369C96B8EF08F38DBD05114511|voice
+modules/single player/audio/vo/ru-ru/vo/cir210_godwin_closet.fsb|204864|2968B4F8E0064911FA19EAAAABC764FD887ECB8E20419C7E5F631A3F7E094FD9|voice
+modules/single player/audio/vo/ru-ru/vo/cir210_owain.fev|5391|9AADE610DF6F7BB23969A31310B7927AB8EDEE3E5801DFBCE65FC2DDDD60BFAC|voice
+modules/single player/audio/vo/ru-ru/vo/cir210_owain.fsb|761984|AC4D1CE7FC8A868EAB78A3DDF79610A1FDE541ADC716EA81F774E5D34968E376|voice
+modules/single player/audio/vo/ru-ru/vo/cir220_desire.fev|49960|0A488A84250040963319D348D46E119990D6E902D643FA42891355E98C88FBD3|voice
+modules/single player/audio/vo/ru-ru/vo/cir220_desire.fsb|2455520|980C98E44C3F4D3FB33057C3A76F81A1145E31130242AB6F7B7778B6F85E4F94|voice
+modules/single player/audio/vo/ru-ru/vo/cir220_desire_amb.fev|15050|72D7E9DAC6BA76D6188AB11C2C7ABF02A66D4BE78F9EBCE97EDBAD7141F12D75|voice
+modules/single player/audio/vo/ru-ru/vo/cir220_desire_amb.fsb|650144|74197F2936AAF1B8CE55796D82466843C7B6C39A53A2C330AC6EF620173736A9|voice
+modules/single player/audio/vo/ru-ru/vo/cir220_tranquilmages.fev|3077|0E822864DC3FAAD895F19D161683323D55DDFD9A685B9E0271F270AD16F5718C|voice
+modules/single player/audio/vo/ru-ru/vo/cir220_tranquilmages.fsb|63104|1864263BA9B81FED3272B546C1ADCB0C1ABF2398462069474D3CFCFB0F52FA40|voice
+modules/single player/audio/vo/ru-ru/vo/cir220_tranquilmages_2.fev|3091|F844E0C722B2003598A08CE77F50DA75D87D856F67A3171DB8D41E8686BB92C2|voice
+modules/single player/audio/vo/ru-ru/vo/cir220_tranquilmages_2.fsb|57856|1F9AB93CB3A90944C527FBB5584266F4C31F5A5629757EB6BDC77A044B6D8A4E|voice
+modules/single player/audio/vo/ru-ru/vo/cir230_blood_mage.fev|4008|BA3AF7BA217DD30126432EA2222F811B18833838018A7CBAE0342F31C32BD767|voice
+modules/single player/audio/vo/ru-ru/vo/cir230_blood_mage.fsb|97536|3709EAB897C158E8E667F2710F906B891B997B9B6CC98D2AF0D41CDD11501963|voice
+modules/single player/audio/vo/ru-ru/vo/cir230_cullen.fev|19839|E8EE7304613F73693084F14660621080BD420FBC1F4BF147A990C73EF092A53D|voice
+modules/single player/audio/vo/ru-ru/vo/cir230_cullen.fsb|4303168|0D4FB0D3494504A8D57A114B852A1AB8EE36DF8E575ACBB3CBB3D03E5ADFEC9E|voice
+modules/single player/audio/vo/ru-ru/vo/cir230_templar_desire.fev|5787|11083DC6591811B70243BB2FB997D8E8AF53F43D98A8FBB090DC35966A3F8C01|voice
+modules/single player/audio/vo/ru-ru/vo/cir230_templar_desire.fsb|118496|2974C5C32764CEEF77294D8B85FD33387D8550320B0024D248A98E792E791788|voice
+modules/single player/audio/vo/ru-ru/vo/cir240_irving.fev|7337|D49AB7EE7ACD939CBD09F0EF3B98B916096B39BC191DC80CE1C5DE0E1FB82949|voice
+modules/single player/audio/vo/ru-ru/vo/cir240_irving.fsb|2354624|F5F77780F401855FB735295581EB5C9F5E5C742A32EBD7BA5B9C276D44F145FD|voice
+modules/single player/audio/vo/ru-ru/vo/cir240_uldred.fev|8457|FF7EF69020E5C436B6E59C36FF1FED448AD555FD2D262874DA85829AF87BAFE8|voice
+modules/single player/audio/vo/ru-ru/vo/cir240_uldred.fsb|1884032|3EBCB15443D31394746E48A9CD87219DB64153397691A3A2636CF0C2BECD5430|voice
+modules/single player/audio/vo/ru-ru/vo/cir240_uldred_combat.fev|2809|94A81307B4708D297D7954147224877883A2F58900F487E56962EC5F8747F38E|voice
+modules/single player/audio/vo/ru-ru/vo/cir240_uldred_combat.fsb|19328|CFBF5474FA4523AF921CE50D987C4D369CD54AE96AD284C54DC33BC784273951|voice
+modules/single player/audio/vo/ru-ru/vo/cir240_uldred_torture_scene.fev|3417|A438DB60616C86C94E3D85FB43EB9BE304F8E5F9CD728CCF52874CAFD37E7760|voice
+modules/single player/audio/vo/ru-ru/vo/cir240_uldred_torture_scene.fsb|18144|E5E828CD6BD22771055DF8CF30866AA9A050A9108582B931FB47D9B259D1CE5D|voice
+modules/single player/audio/vo/ru-ru/vo/cir300_crazy_chefs.fev|2803|EBF59FE1FCD813621D3C8E1134487FB3D1B1920E0BA517FB6AD6AC93B49B138D|voice
+modules/single player/audio/vo/ru-ru/vo/cir300_crazy_chefs.fsb|16704|85E0BDD117680F548D33189B5E296C76E746A3778B3894450574624C29C213F4|voice
+modules/single player/audio/vo/ru-ru/vo/cir300_goldanna.fev|4481|0A546CCF5666543F84D9C3848C8A5A132AA95C6CFFCDF08563E9CBDF42DD3761|voice
+modules/single player/audio/vo/ru-ru/vo/cir300_goldanna.fsb|81504|8B9FC79B8EC1DC669AE23E1EC3BCEAA99E1756D8076C54621F46D1272D31A695|voice
+modules/single player/audio/vo/ru-ru/vo/cir300_instructors.fev|2933|0914DE213ED2786E7876AAE7261F17E8F2C6ED827082531CF2EB824E57B2B275|voice
+modules/single player/audio/vo/ru-ru/vo/cir300_instructors.fsb|73280|1F84FF47B4651900607E86E23CFACBB6BEFAD43353E3D340242103581EFBD27E|voice
+modules/single player/audio/vo/ru-ru/vo/cir300_mage_apprentice.fev|3143|C2EBF0624D90CED69905129B3799EB07F2B0E0543A49CE7D41DD78936C378CC1|voice
+modules/single player/audio/vo/ru-ru/vo/cir300_mage_apprentice.fsb|122976|5A567FA1313EEBD8A9B51ACB9B7DAF5F1099151DC08B53C41A5B5D5A8F8DBA40|voice
+modules/single player/audio/vo/ru-ru/vo/cir300_niall.fev|12710|B038B3388D465630802B9387C425C3D357D5C53220B946F5C06A09C93299A067|voice
+modules/single player/audio/vo/ru-ru/vo/cir300_niall.fsb|4203168|9730E4BE72DD8EBD518620BC0186066C2BFE4861503C1777BE0DD3227DE9E73E|voice
+modules/single player/audio/vo/ru-ru/vo/cir300_sloth_demon.fev|41935|A99BB8836DD8E379AF967A361D54D00D49BAE141147DCF13200A7D8478883E71|voice
+modules/single player/audio/vo/ru-ru/vo/cir300_sloth_demon.fsb|2918144|0EBEC64B07E95723FD121782A9C86BA8C0544A15A3590CD73B7CA0AADCAA5F77|voice
+modules/single player/audio/vo/ru-ru/vo/cir300_sloth_shapeshift.fev|12639|43FE716682499297E52FA98EFA72116461E1AF42FEF4D4B3459EBD00C1433E69|voice
+modules/single player/audio/vo/ru-ru/vo/cir300_sloth_shapeshift.fsb|453376|BE9C4DE8740AE05FABA2FBCA8D452F5EE6189F9CE0430DC49B2AB3EBDDADC7A5|voice
+modules/single player/audio/vo/ru-ru/vo/cir310_templar_dreamer.fev|3143|99BA7ADB6D5FA5911057AAD67B6E9A6CEEB89F3AB678BCE2D40FAE08FAB3533F|voice
+modules/single player/audio/vo/ru-ru/vo/cir310_templar_dreamer.fsb|154688|068ABAE9CCE15C4E1B18C388D7295D2BB28BD8F54BB3B8FDFD859E92D29B0D8F|voice
+modules/single player/audio/vo/ru-ru/vo/cir320_templar_spirit.fev|3203|A49B06728C1CB727D634796CCF872AA9470DE40505BBB160D5682597909935CD|voice
+modules/single player/audio/vo/ru-ru/vo/cir320_templar_spirit.fsb|175392|894A4C72D0860BA0E03FA8EC9B7D90047616A973EA508C7D1DF966F451C15D24|voice
+modules/single player/audio/vo/ru-ru/vo/cir330_complaining_mages.fev|2963|6F54F0E07F26CB168CBCB5CF3011B3086A93E8549B4ECE96CEF01E90215B1F72|voice
+modules/single player/audio/vo/ru-ru/vo/cir330_complaining_mages.fsb|49504|0430F5A18222D81F8F2A039BA1C1D204E05A609201C9B5A99AF58B86B151B4E8|voice
+modules/single player/audio/vo/ru-ru/vo/cir330_crazy_cooks.fev|2803|32B84D1E04ABF4B7AB84C7CB6A018674ADF62AC93861C446499DCE2E73C1A1A9|voice
+modules/single player/audio/vo/ru-ru/vo/cir330_crazy_cooks.fsb|14528|D166129241A0C18F216C164AE088CADFA3A4D4044C8F9F30B73A0E36AC1F9612|voice
+modules/single player/audio/vo/ru-ru/vo/cir330_crazy_mage.fev|3056|E740027741EF3962417ACFA91A78195D667E1B5F3126D5029B282F08700E2DF1|voice
+modules/single player/audio/vo/ru-ru/vo/cir330_crazy_mage.fsb|52096|BDBBBC1CC9D31A39F0FDE1AF0C56529C339E6FE2751C100E9848E217F5D6D0BF|voice
+modules/single player/audio/vo/ru-ru/vo/cir330_cursed_mage.fev|3241|C4F6BF72635BA49E5C4AA7AEB619E31386AED836D1995146A825AE364FBD7444|voice
+modules/single player/audio/vo/ru-ru/vo/cir330_cursed_mage.fsb|171904|551DCFCE2703F291F4E633F9F816307FA8694D6406F50543F9679EFF6442D229|voice
+modules/single player/audio/vo/ru-ru/vo/cir340_succubus_boss.fev|7262|A186987AC6DEF8C20121AEEE655D6F8AD01F9ABF6654460491D961188392478B|voice
+modules/single player/audio/vo/ru-ru/vo/cir340_succubus_boss.fsb|199072|B2F076C22A96B62F10192FB68CF033859DBCB5837184B6445F4F6F89B65DD16B|voice
+modules/single player/audio/vo/ru-ru/vo/cir350_duncan.fev|4120|9F40946D92A082C17D33B143DDDA661A2B5B67EF5D403546831F4D9526669BAA|voice
+modules/single player/audio/vo/ru-ru/vo/cir350_duncan.fsb|881792|D1EF0DAF81A264290563C18596729901CFF225236A651FE310C3413317507942|voice
+modules/single player/audio/vo/ru-ru/vo/cir350_warden.fev|2844|A3DA3F449213641C241CE96CCD6ACED5528ACFA4B3B0440DB7A55B92A261C428|voice
+modules/single player/audio/vo/ru-ru/vo/cir350_warden.fsb|50656|27F16A90E2AF6092B07E9DE6C88323CBC3CA21B4324FA5C1E8A754EAECB5512C|voice
+modules/single player/audio/vo/ru-ru/vo/cli300_bodyguard.fev|4607|04F4B1A5294DB0EFE4652C2F38C81A22052A0CD620706533F62049FD368DEEC9|voice
+modules/single player/audio/vo/ru-ru/vo/cli300_bodyguard.fsb|655520|15FEE481680E4C59DCA127BB09AB6D2652D18B9CBF779E37663540438855B452|voice
+modules/single player/audio/vo/ru-ru/vo/cli300_dwarf_commander.fev|4385|FEAA2F03E5631FBBE46F5F17EC144190D374881D7B9CA0502FC0CF2C292FB6A5|voice
+modules/single player/audio/vo/ru-ru/vo/cli300_dwarf_commander.fsb|847456|EEAE63921DC81A617E5B24E37243DC3C8BBD706EA21AA2C2BB1F636CC8143D6F|voice
+modules/single player/audio/vo/ru-ru/vo/cli300_dwarf_soldier.fev|2876|B1A02F5AB31B4E2D02C6756EE8C8D025E8BED57198458062CBFE1D517AE74BB6|voice
+modules/single player/audio/vo/ru-ru/vo/cli300_dwarf_soldier.fsb|50880|00D16CFAD9D4FD45012D4A1943212A49E6696EA455849ABBD4E8C2CA8DD49283|voice
+modules/single player/audio/vo/ru-ru/vo/cli300_riordan.fev|17008|17A0B71B410BD02A6840BD1757311FD19C239830E51DF9C391714D4DA22FBAF3|voice
+modules/single player/audio/vo/ru-ru/vo/cli300_riordan.fsb|4268576|CD75B707B710A284C9A0DCC7DDAD58DDFE06A8C73BF81F8CB77E7EADEB0C89E9|voice
+modules/single player/audio/vo/ru-ru/vo/cli400_city_gate_defender.fev|3959|5C02DB00AF944897B5DC3DA0B11140C81AA69ABB34F2B55817DC7F086E5B203D|voice
+modules/single player/audio/vo/ru-ru/vo/cli400_city_gate_defender.fsb|146944|560B362053193FE00A6AF9EAF3F96AB91DE83FA941E7AB9C9E5704FC4D9CFD93|voice
+modules/single player/audio/vo/ru-ru/vo/cli400_city_gate_defender_2.fev|3866|22F66EECE4EC81F06C8602C32F9512033A7610B61F567B3EA2149CDEE6D15BEA|voice
+modules/single player/audio/vo/ru-ru/vo/cli400_city_gate_defender_2.fsb|128768|E1045AAF92A0063054A6628BFDA79D627D63CAEAF952D7EFF0CA66D5401F0E35|voice
+modules/single player/audio/vo/ru-ru/vo/cli400_messenger.fev|2923|830CF6DB23EDE5310CD12EDCA87C93BB705683BF1115F6FACD18DF2438618AF0|voice
+modules/single player/audio/vo/ru-ru/vo/cli400_messenger.fsb|24800|04B78566A48342BD701B4FF4CDB407DD32C5033403B14BBBFD1C89CE236420CF|voice
+modules/single player/audio/vo/ru-ru/vo/cli400_soldier_cheer1.fev|4858|E8B2E4EB24A6B271925E6C145E4F80401059FE5A1DDB571FBCBD2229ED59CA65|voice
+modules/single player/audio/vo/ru-ru/vo/cli400_soldier_cheer1.fsb|34144|0982ED34EE9A2D81FEE19CFE5A32B284C02800FF62CAC8F00E87687EFCF18E5C|voice
+modules/single player/audio/vo/ru-ru/vo/cli400_soldier_cheer2.fev|4858|CE9CEAE3CEE653D526F91FD93FC2126EB2405A01D83D8A0BF0F43273D1B5ECD6|voice
+modules/single player/audio/vo/ru-ru/vo/cli400_soldier_cheer2.fsb|27680|A3D5D7D49AF27A429C82C2B6FBE9D5271B22EC88B0B838AE67B1E854344358BB|voice
+modules/single player/audio/vo/ru-ru/vo/cli400_soldier_cheer3.fev|4858|4462B3C118A0C73AF5A86E4ED7EEE74D1EA20A55CA02024E6829B007A59A8824|voice
+modules/single player/audio/vo/ru-ru/vo/cli400_soldier_cheer3.fsb|39200|2F29FDA8EEDAE0E2526383325C72FF8AC92C79F5BE1D072303DFE9362FA8B8D6|voice
+modules/single player/audio/vo/ru-ru/vo/cli400_soldier_cheer_rand.fev|3256|3E1B0275E5AE916B2F5BD8DE739485731432AC9268C9D0503A761EBDDB904748|voice
+modules/single player/audio/vo/ru-ru/vo/cli400_soldier_cheer_rand.fsb|57728|5565482F34A0EF4B05E1EE26F63AFA4BD16CB59C93B7C42C6631B7BA8ED28A4B|voice
+modules/single player/audio/vo/ru-ru/vo/cli400_the_speech.fev|19427|F826A63EE484921C733D0D3AFF7CE45C27AE3D0CFC3A97871AFD9604375AC135|voice
+modules/single player/audio/vo/ru-ru/vo/cli400_the_speech.fsb|1156256|ADF811F9F10EB9417000245F593D25C21B776841F8A6F7EE143E225E8F6B56F0|voice
+modules/single player/audio/vo/ru-ru/vo/cli600_alien_defender.fev|2948|2AC643B5300CB9A20558DF9E95B0CA334A54C5C5EBF400A3D5413D8C58FEC8A6|voice
+modules/single player/audio/vo/ru-ru/vo/cli600_alien_defender.fsb|35616|F50728308B6D84F4FDCA0BBE8AAEA3C1AA0DAC632D1F12923A8D25E8BD3D4B5F|voice
+modules/single player/audio/vo/ru-ru/vo/cli600_alien_elder.fev|5126|EE16E08B467E711740EE22D497EF329EDC4E336D0B9DBB6B1705508AB7646AD5|voice
+modules/single player/audio/vo/ru-ru/vo/cli600_alien_elder.fsb|771616|13D92E8CD61E7A01F045F6CC8C6F45F2B722C2F2F641CF0823643361D8BFF53B|voice
+modules/single player/audio/vo/ru-ru/vo/cli700_market_defender.fev|3091|F0E041A3B9D6639B2F51B5077C0FC4DA272A37EA4837F7C1CCA4F6837827E0C3|voice
+modules/single player/audio/vo/ru-ru/vo/cli700_market_defender.fsb|33120|051FE2187FD86045E155BC8E2287D4AAA60CBC0B36EC06C4A287BA5C839807C8|voice
+modules/single player/audio/vo/ru-ru/vo/cli700_panicked_female.fev|3091|7C45562CEF5A044DD61CB26377AA87CBB71EA2727B4012698F3F8715DBB9CE44|voice
+modules/single player/audio/vo/ru-ru/vo/cli700_panicked_female.fsb|39104|455A3ABFB669E9AD546258F2960055033C5D9A46BD3FC23532260293C139E938|voice
+modules/single player/audio/vo/ru-ru/vo/cli700_panicked_male.fev|3077|9C10923933CDD637863B961043E0288E254E32E2233FD6C1D7B12E213C0F9EEB|voice
+modules/single player/audio/vo/ru-ru/vo/cli700_panicked_male.fsb|51584|83EF8457C7D85738F236B7A098916D0EA0EA09E32D6A66CDDC5786CB9B853749|voice
+modules/single player/audio/vo/ru-ru/vo/cli800_palace_defender.fev|2884|189816EAAE8BA55693073942D0E6195CFF3414A73A7DC589D0EA659FE0C2C100|voice
+modules/single player/audio/vo/ru-ru/vo/cli800_palace_defender.fsb|46080|8FB5D449C93D8F604B3AE86350BC014AA6B3DEC435E70BA8169CF58C26CB99C6|voice
+modules/single player/audio/vo/ru-ru/vo/cutscene_coronation.fev|5923|64B1AAFADB0A19E7694D27357E0E75E33D554ED30EFC87886DBF10B43930BD11|voice
+modules/single player/audio/vo/ru-ru/vo/cutscene_coronation.fsb|232736|5AEBA884EA2C503379847F816ADE8D6DC478BE614B40AE686F8BD7BE444F2D0C|voice
+modules/single player/audio/vo/ru-ru/vo/cutscene_funeral.fev|88659|249CFC58A8A7951C1BCACBF0E7660B504092865CE12AF8D91D2FEC637DAACD7F|voice
+modules/single player/audio/vo/ru-ru/vo/cutscene_funeral.fsb|5570592|A62D6EFEF1BE2DFD6E0FE1B3A28A56BDF054B6499E48F71944CF82AB612CAAD1|voice
+modules/single player/audio/vo/ru-ru/vo/cutscene_intro.fev|8200|7731A5854528477DB0D326399CC6E2F12F644DD37DF86495A792D7E8335EAEDB|voice
+modules/single player/audio/vo/ru-ru/vo/cutscene_intro.fsb|427840|3942A6B9C41991AD5254BEC2301432F77F6F1A2E45E30AAD18F87B8C2852279D|voice
+modules/single player/audio/vo/ru-ru/vo/cutscene_loghain_1.fev|9715|29A2F07FEA0C7730802EA4EB6F94A81AC9B7C13D9FE41D5B13E6BDC36F7DC991|voice
+modules/single player/audio/vo/ru-ru/vo/cutscene_loghain_1.fsb|334496|294DEC3D4B034B4535601BAE2FF26794D38EC0027B8D8868D0DD5A1B84771F73|voice
+modules/single player/audio/vo/ru-ru/vo/cutscene_loghain_2.fev|7432|AEAC41AB00602F39F127085B08F13E79336986258905D5093D02CEB627224DBD|voice
+modules/single player/audio/vo/ru-ru/vo/cutscene_loghain_2.fsb|244192|D1CEF40D817AE27E095133379D7894B08AB23378611AC151248E7A2370BC89BC|voice
+modules/single player/audio/vo/ru-ru/vo/cutscene_loghain_3.fev|9715|6F08E1A20F685E890478947D860CC4B956426F576C5F235A5CB19522099ACA0A|voice
+modules/single player/audio/vo/ru-ru/vo/cutscene_loghain_3.fsb|297280|B27BA3324DD16BF87F98A691AA69309AA208A72722ACBF2E32D28D17A6DEEAA0|voice
+modules/single player/audio/vo/ru-ru/vo/cutscene_postcoronation.fev|71019|915C33732121824EDD907F42500EE3A907CCE02C1147ABC8075F99894C6103D6|voice
+modules/single player/audio/vo/ru-ru/vo/cutscene_postcoronation.fsb|4314048|A0072E1FDAD59FA9270A606107FCD528C6FF62442BCE835CCEED4E2BDE95EDF3|voice
+modules/single player/audio/vo/ru-ru/vo/cut_army_prepares_to_march.fev|5762|30C4674E266C74C45A722722547FA318D773A136DE479CD1740909DA7CD39A18|voice
+modules/single player/audio/vo/ru-ru/vo/cut_army_prepares_to_march.fsb|195520|D81EB9C939114735F9CCCE1AA4780829EC21E1838C649BFB97E1685639286A62|voice
+modules/single player/audio/vo/ru-ru/vo/cut_riordan_confronts_arch.fev|2827|EE35C76647237029856552EC146382E2B4B4101BFCD3EDB0E6893E7C4CDEEEB9|voice
+modules/single player/audio/vo/ru-ru/vo/cut_riordan_confronts_arch.fsb|17664|40E478806F7E579B28A49E78C1CD76DE90070005E758CA13A3D8C50AF5AB057F|voice
+modules/single player/audio/vo/ru-ru/vo/den100_bouncer.fev|3035|22578FED97545597A4C40FE35CDB0486B452D7762F277AE55EF9044C324BF8DF|voice
+modules/single player/audio/vo/ru-ru/vo/den100_bouncer.fsb|70112|835F03AB2DBDB3ABCB5255D929353C56BD6BBCBB7FCF6A159E168F4D14E60D34|voice
+modules/single player/audio/vo/ru-ru/vo/den100_bouncer2.fev|3042|ED7A9B87C57BF115A2A7F681526F4B1BAA62081C73B143B1D2E734E9BBDB5708|voice
+modules/single player/audio/vo/ru-ru/vo/den100_bouncer2.fsb|51616|2823E1DD0C5E564FD694E4E9A87980F13D688D4353D0FDF08B08A4ED6F9A7D00|voice
+modules/single player/audio/vo/ru-ru/vo/den100_dragdwarf.fev|2797|FA4E8CCF018F20BC9C5418799B4C4BFED24248F8274822E5E0CCB01253062A13|voice
+modules/single player/audio/vo/ru-ru/vo/den100_dragdwarf.fsb|27744|C7E802DE98BBCD6C010872F0834B9835308EC865F03E4B534AC3FF57D0C08656|voice
+modules/single player/audio/vo/ru-ru/vo/den100_enc_pearl.fev|3970|7CD7A69A1D263A1E6CD49FE8E4D178DA33BF351B8134E1E5F30AFB4E8F3A5BB3|voice
+modules/single player/audio/vo/ru-ru/vo/den100_enc_pearl.fsb|501504|FA5C31B696AE6E13F0DFE81739EDF40D056568857F5CA7D5D947E80018FE6324|voice
+modules/single player/audio/vo/ru-ru/vo/den100_prostitute_fem_dwarf.fev|3274|EC020C277773E35EEA15AF00C0A825EF02B3B21E7AE1EFE22F71C6257DB83DB6|voice
+modules/single player/audio/vo/ru-ru/vo/den100_prostitute_fem_dwarf.fsb|120640|74D6C5EC0BCF6C6040FC756FD7C1DC66D930ADDD8E613FCDC0B4590294F3C94D|voice
+modules/single player/audio/vo/ru-ru/vo/den100_prostitute_fem_elf.fev|3184|E97D303357430CFFCDB9DA3D8B7D91408F30A5734C38B8EB372FD89EA6FF17E4|voice
+modules/single player/audio/vo/ru-ru/vo/den100_prostitute_fem_elf.fsb|96128|A97DAADDDF53AE3D0BEA2D16AC26DA451F16F57807020E864D6EA44457A0A4CF|voice
+modules/single player/audio/vo/ru-ru/vo/den100_prostitute_fem_human.fev|3348|5904F14D808B24A889B27774BF8EA7E531ABFF395D1A2F355EF7E66B0F733F0D|voice
+modules/single player/audio/vo/ru-ru/vo/den100_prostitute_fem_human.fsb|161088|B02C002E409378AAD51B2064743EF8096D0BB8C134D5A12B0DBA45FC9F3E8867|voice
+modules/single player/audio/vo/ru-ru/vo/den100_prostitute_male_dwar.fev|3200|015D65FC83C5B5C36D3B345A1B23487B657DB0F68B84DEE70BF08E2F2BB0CBBD|voice
+modules/single player/audio/vo/ru-ru/vo/den100_prostitute_male_dwar.fsb|92512|D5E1D3C094CACB6AFB221A5EB30CD2972A15A719D1ACD45E792D267A87736BFB|voice
+modules/single player/audio/vo/ru-ru/vo/den100_prostitute_male_elf.fev|3265|AE35D7FBC28F5F65CD340F80F2A4E90986DA8FED81D5E985058C5035E02B78C2|voice
+modules/single player/audio/vo/ru-ru/vo/den100_prostitute_male_elf.fsb|203936|45EFE027DA7B2B8916B2D05B16D9B91CE8E16E19488868B617A2F7A9943A968D|voice
+modules/single player/audio/vo/ru-ru/vo/den100_prostitute_male_hum.fev|3192|CB3F830391DB9559C64D7CD1C12F1D6036CE183DA60114F718A378656C91DEE9|voice
+modules/single player/audio/vo/ru-ru/vo/den100_prostitute_male_hum.fsb|106208|DF6B6FB3D41745BA2DFD8C03BEC8ACC605BEE530F6DBB7BFE26D40872E3C940D|voice
+modules/single player/audio/vo/ru-ru/vo/den100_prostitute_tran_1.fev|3247|8CF429A2E286DD0074BC2D57FB0F1F0EC493F0A51F51504D6DC7FD3575F3C18C|voice
+modules/single player/audio/vo/ru-ru/vo/den100_prostitute_tran_1.fsb|107488|29100B20E4DC11899AC59C8F8B31E3488A4852F5664906045EDD22395B1D3FB1|voice
+modules/single player/audio/vo/ru-ru/vo/den100_sanga.fev|4302|61322DD79A15B2B4E29B732F5C77C05101F1F346EA547BD8BAC615465EC2E54A|voice
+modules/single player/audio/vo/ru-ru/vo/den100_sanga.fsb|742560|196CF8A4C62559F4DA61F227672C3E302D68F31C46D77142A8DD6E7E815900EE|voice
+modules/single player/audio/vo/ru-ru/vo/den200_beggar.fev|6253|9397976FC22D42A5D3866E1D4B8D8C525C29EFD750BD1652B5230BFBE7C34296|voice
+modules/single player/audio/vo/ru-ru/vo/den200_beggar.fsb|1073664|340FDBF8FB94A6E09077FFF439F22DD4A2F1996D04205C8A85110BA632580E72|voice
+modules/single player/audio/vo/ru-ru/vo/den200_beggar_ollie.fev|2872|B06003438AB13AFB5F97F423E4A81A0050A2A0D3FF41C8A8EB0261E369E37805|voice
+modules/single player/audio/vo/ru-ru/vo/den200_beggar_ollie.fsb|24480|2936279497F9738AE245562EB4D6FC4608113A45212092D1891C78B8DDD02D79|voice
+modules/single player/audio/vo/ru-ru/vo/den200_casivir.fev|3828|2A137CD1202C6460C58D0F776044687F2CDC1B76424F60CA52BA65FBC229650E|voice
+modules/single player/audio/vo/ru-ru/vo/den200_casivir.fsb|424512|EE18F8A2ACDC071F10A6869D17361F7F347459C3419D6C872FD94D09709A4738|voice
+modules/single player/audio/vo/ru-ru/vo/den200_cesar.fev|3493|97EF0937BDF608BBD1FD6D8635086FD5FDF2D0D9C310BA333EFF61F6BFE72BF3|voice
+modules/single player/audio/vo/ru-ru/vo/den200_cesar.fsb|263776|86B49111391EADDFA1424610F22B47B040FC0C1616295B5127F84E680BDEC428|voice
+modules/single player/audio/vo/ru-ru/vo/den200_chanter_denerim.fev|3143|C99696C299EA853EA780A59026D6E753FB26385672C186651422891F3B30011D|voice
+modules/single player/audio/vo/ru-ru/vo/den200_chanter_denerim.fsb|195936|342ED16FF4627969C9E4D661CA1065A104A7FD4A8C5B1AC2B7BCADF9409763FD|voice
+modules/single player/audio/vo/ru-ru/vo/den200_couldry.fev|15332|1B53B0DEEC3E0E4AEADE7BC64D3130311792CC86CC53A7AFC815EDC0C1B15EF6|voice
+modules/single player/audio/vo/ru-ru/vo/den200_couldry.fsb|6082592|EE5D823AABDA7F46395B841012BEEEEC718DE050BEA555FFF2D73B568BD1AB28|voice
+modules/single player/audio/vo/ru-ru/vo/den200_gorim.fev|7547|78C50B4C7702E8F7D2AEDA3D98412040BAFD4E5FDAF5AC1D12C896603EEFF56E|voice
+modules/single player/audio/vo/ru-ru/vo/den200_gorim.fsb|2721120|7D3FD20AAE77CDEEB7B8BD2FDFF9C69BB840477BC317A0E36F7ADF78A39C9249|voice
+modules/single player/audio/vo/ru-ru/vo/den200_habren.fev|2968|A4168678922DA70F054FA042301D5B2F9676157EF9A10443B2F2D5A428241967|voice
+modules/single player/audio/vo/ru-ru/vo/den200_habren.fsb|138400|5B2EBBA3C7DC1D59F92623D33EE210D9879DE025A967A952BD281E0F4BA7B586|voice
+modules/single player/audio/vo/ru-ru/vo/den200_ignacio.fev|10948|AD9F018BEF2927DC2FF5862B0F59FE33FAE4AA138B70FB98DB89CEB6561C1D6A|voice
+modules/single player/audio/vo/ru-ru/vo/den200_ignacio.fsb|3217824|A91EA9C3E5F858293522573B6A098E1AFE4CE39E2594178F8E18A79811C57BDF|voice
+modules/single player/audio/vo/ru-ru/vo/den200_ignacio_delivery.fev|3641|A8AECC1C8F54E001948FE4B81D331F16005509C3FF188AFF24B7D41B485F99E1|voice
+modules/single player/audio/vo/ru-ru/vo/den200_ignacio_delivery.fsb|188640|F7DBDD634CA61B596E4B6EB4EB7953F65A1037894E028F9F03BDA776D7DB60DC|voice
+modules/single player/audio/vo/ru-ru/vo/den200_ignacio_thug.fev|2806|44A590E9461777CADD52503C2F72DCE296AFC898702DC71590AF2F03742D3D62|voice
+modules/single player/audio/vo/ru-ru/vo/den200_ignacio_thug.fsb|26784|C47A1A909999CBAE9437FEC63AA2B0750000A4B8E8708D12BD1A052BCAC1C661|voice
+modules/single player/audio/vo/ru-ru/vo/den200_isabela.fev|15035|80523363EB35A95FBFEEBBCE703A2827492D0D47AA8190319A2E0B464D9C6DAC|voice
+modules/single player/audio/vo/ru-ru/vo/den200_isabela.fsb|6841088|825988C6C73471B5E167192A83F27F087247FD122D44D6F5868F0D8BC5F89ED8|voice
+modules/single player/audio/vo/ru-ru/vo/den200_kylon.fev|7469|12A8490FAE7F9455F037DF502DD20755FFB78A5B17052E4EB6E3A98678AF94BB|voice
+modules/single player/audio/vo/ru-ru/vo/den200_kylon.fsb|2241952|1180D48C685A141CEF620C08554E3714D8FE4514CB0E138CF03E8743B9C7CF7B|voice
+modules/single player/audio/vo/ru-ru/vo/den200_kylon_guard.fev|3128|CCC3BA7BC4ABD2AE3EA9915A334B08137EC83AC6AB7C9C265D95F448C71B015C|voice
+modules/single player/audio/vo/ru-ru/vo/den200_kylon_guard.fsb|103072|B49C7584EE49D96D019C52D02B3313C3B16ABED20C695BF95E5A228C392027E4|voice
+modules/single player/audio/vo/ru-ru/vo/den200_pick1_maid.fev|2928|4C7F4F67D42F48C442C930A56847D2C207C5E000E05FA76E8507D65AB7CFB679|voice
+modules/single player/audio/vo/ru-ru/vo/den200_pick1_maid.fsb|36800|064657905719F88138AF460107FE77E8134296111937967072C4DA5EF2F30354|voice
+modules/single player/audio/vo/ru-ru/vo/den200_pick3_silversmith.fev|9265|3DF3A0E567E12FB44B19E796BFA64AA830DA79521098176735354B7FD5FB6D55|voice
+modules/single player/audio/vo/ru-ru/vo/den200_pick3_silversmith.fsb|1321024|41D8F906CA0587C0EE55163DD5217C208717888A40C528FD1C8B803BDF1FB62B|voice
+modules/single player/audio/vo/ru-ru/vo/den200_pick3_silver_grd_2.fev|2968|73932AF930D616D6DB7511A8DEBA62E048D915CAF30370725601C76CAE5F64ED|voice
+modules/single player/audio/vo/ru-ru/vo/den200_pick3_silver_grd_2.fsb|66784|DB770A1279B0542AAB6B0740D6B3C1E28599F61366C8A88A44E074AD4E366795|voice
+modules/single player/audio/vo/ru-ru/vo/den200_pick3_silver_guard.fev|4192|D409E5E64F7B356C8735029C2F521EDB44F4EBE31F5F5FC621ADEFD05CFCA6FA|voice
+modules/single player/audio/vo/ru-ru/vo/den200_pick3_silver_guard.fsb|204640|05DE628FFA122F6AA45D28236B4467474A0B54881EE03D7719A61E6C03D0A829|voice
+modules/single player/audio/vo/ru-ru/vo/den200_ser_landry.fev|6141|5F3B022F944C3219AFFF8334896204488B7052641AF546A8938BD83025BC2D60|voice
+modules/single player/audio/vo/ru-ru/vo/den200_ser_landry.fsb|1323808|7FD332D37BF1942357D29EA7243ACF371F337AA198ED6AE4D5432C33855E46B0|voice
+modules/single player/audio/vo/ru-ru/vo/den200_ser_landry_2nd.fev|3016|D96C2511B939968D6A574AE257D4950819FAC3AFD5A8ED671EDB9A3C04D057FA|voice
+modules/single player/audio/vo/ru-ru/vo/den200_ser_landry_2nd.fsb|67168|0C812EDBEC6F6F057AD93103EFAEA49327C42B70DA069B1DB0E989EC1C38BC5C|voice
+modules/single player/audio/vo/ru-ru/vo/den211_agatha.fev|3388|52D96A99BE00BEC16EFCCFF409FB90F0C45F46D55CBBA7EE62245FDEEB7107CD|voice
+modules/single player/audio/vo/ru-ru/vo/den211_agatha.fsb|291392|98C72FDD096BA6AA13FFB8A84B32A8C9E3D7576DCBA8FBF54AE84A4C509AE3B5|voice
+modules/single player/audio/vo/ru-ru/vo/den211_cauthrien.fev|8289|328B46C67A9B2ED5E556CBDD2C84FE79C22DCAFDF98002AFD35AB1449F94093B|voice
+modules/single player/audio/vo/ru-ru/vo/den211_cauthrien.fsb|1925888|E6D0B9D3D49DA9DB38C607012C3F089C4D8CAD39544A8A1ECF96C11DB14827C7|voice
+modules/single player/audio/vo/ru-ru/vo/den211_denoel.fev|2908|D94551D0F48521F320B7084FABB80F06A132B8B1E12C3390257BEE3626823325|voice
+modules/single player/audio/vo/ru-ru/vo/den211_denoel.fsb|88640|4D8B9BDEB6320C376D511F9F1A412764684F09C752636E9A5B281C6C6E2E242E|voice
+modules/single player/audio/vo/ru-ru/vo/den211_housekeeper.fev|2933|CFCEEB9A6315987C1AEFE18573824E212FFF3188A0CCD6820F5ED21DF1DD2EBA|voice
+modules/single player/audio/vo/ru-ru/vo/den211_housekeeper.fsb|112640|EB68A55854B8AB366EA50D9E7D6DB89369EF0896A6EBCAFFDCFADDDFD5371BF9|voice
+modules/single player/audio/vo/ru-ru/vo/den211_nigella.fev|3323|A4FAD4C60B96F480722B61505F76795D424B87604638E1917D6EFA936801BA5C|voice
+modules/single player/audio/vo/ru-ru/vo/den211_nigella.fsb|323936|105CDAF1578FD73EF76A2541E1912B0FEAF358326D1326F1B9BF8B3AF0B92048|voice
+modules/single player/audio/vo/ru-ru/vo/den211_opening_cutscene.fev|4821|06DD1C9A7E453700B5B54FB366ACAC643F1FF8918CC87B74B7F2CDE4725631EA|voice
+modules/single player/audio/vo/ru-ru/vo/den211_opening_cutscene.fsb|184960|EB80F698412E6077318A3169FEE3AB888EA00C8B1ED0006D325F31913A18A7DD|voice
+modules/single player/audio/vo/ru-ru/vo/den211_scullion.fev|3042|BF7691EAFEB753467132CC50B63C2DA02567C566D5C8F48CDFD8F58A469D6C5B|voice
+modules/single player/audio/vo/ru-ru/vo/den211_scullion.fsb|100320|A02D5E54DC1B891AEB411FBC4A2AF079824866C283F0EBF8A18C575F87F0254D|voice
+modules/single player/audio/vo/ru-ru/vo/den211_undercook.fev|2797|E214A05228DF35475A76DD7CF5A6AB272D7FD70661F0756B4ED98FA0D3938142|voice
+modules/single player/audio/vo/ru-ru/vo/den211_undercook.fsb|19584|A76E28EFCDFEDB1B606632BF36147F0A69FE34BD33E19514E4595BA7055F0533|voice
+modules/single player/audio/vo/ru-ru/vo/den212_erlina.fev|8961|DEE2FACFBB9F46FEF69F1B3ECD1413192AB9D319876C55EC1287C4CF16DD6C6E|voice
+modules/single player/audio/vo/ru-ru/vo/den212_erlina.fsb|2144448|E34B9E27BECFF1E36E5D50301E75EE01FDA1B0D8FFE29109D7E033725491BD79|voice
+modules/single player/audio/vo/ru-ru/vo/den212_maids.fev|3493|05E261C155F84D5C807BDF96AFD7C8AF35AEE9C0DF34F4684CF2C532CFC18D0A|voice
+modules/single player/audio/vo/ru-ru/vo/den212_maids.fsb|282464|15CDA0F30C52A84A4ACA66C096FA635B942BEF8721445C4D3B107F0D3D4AB8B7|voice
+modules/single player/audio/vo/ru-ru/vo/den212_servant.fev|2913|05A5DDF3A5E04C5B1601675267C8184AF8A48D9C7E0888A2CBD74B5E2D6F4F72|voice
+modules/single player/audio/vo/ru-ru/vo/den212_servant.fsb|90528|BC441F9093D0EEEA0925ABB18AE382991C78BCC149F39557D28AA6357F401624|voice
+modules/single player/audio/vo/ru-ru/vo/den220_alfstanna.fev|4103|100BA711CAB58A2C5BDB362CE8D6944A45E9759D546B1A5944E955A468ACFBD8|voice
+modules/single player/audio/vo/ru-ru/vo/den220_alfstanna.fsb|610112|413EE133ADB76B66F7147B89E7684EE7DFAC35B2AA11FCF16A09D67B14AFBC2C|voice
+modules/single player/audio/vo/ru-ru/vo/den220_bryland.fev|4255|75204EC27575536D8CCAF268744B8EB926D59E5707F696081770FC63E2C7BC66|voice
+modules/single player/audio/vo/ru-ru/vo/den220_bryland.fsb|614496|B0831F436242CDFAA1FF93AAC7E6D595DB60DC9DCCC9CA58BB81168F7C133CBB|voice
+modules/single player/audio/vo/ru-ru/vo/den220_ceorlic.fev|3645|A74EA2C7CA49A0A91E5C1A9CFF4093D4F3D7660CB3AA3B50969E48ED7BD6B595|voice
+modules/single player/audio/vo/ru-ru/vo/den220_ceorlic.fsb|418560|48A72DA3EB512AD7199BF9884379260650F23AA3563E33CCEE0FD695212C76E0|voice
+modules/single player/audio/vo/ru-ru/vo/den220_crimson_oars.fev|4901|7934DDB38F1123E48D1B2E164D39BA1A4081F10F0BE7589656C487F71E84D854|voice
+modules/single player/audio/vo/ru-ru/vo/den220_crimson_oars.fsb|961984|C3C52001EEDA6DD60F3EAEC461B942FD35826C26233C6A15C13B95F53A5F8386|voice
+modules/single player/audio/vo/ru-ru/vo/den220_crimson_oars_flunky.fev|2900|6CCF91A0A69C0B67DE2E834426FE8527383500D31CA866CA497D9EEAA7E4DBE9|voice
+modules/single player/audio/vo/ru-ru/vo/den220_crimson_oars_flunky.fsb|19680|3EE90CE56EE470F7B304797F859E07B5B8EFEFA119635FD2A4FC9A078B131EB8|voice
+modules/single player/audio/vo/ru-ru/vo/den220_edwina.fev|3148|636A2E64C1465AEF88F938E472DF05BBBCC9761D1C519078AFD07F147C43105F|voice
+modules/single player/audio/vo/ru-ru/vo/den220_edwina.fsb|106976|174F3783B6D1803E276FF2153D7FFD134EB9D11F5199A61199D0FF53BE3DF608|voice
+modules/single player/audio/vo/ru-ru/vo/den220_paedan.fev|4684|0205F6DB9E314899CFAC84BDF611E4134E38E802F23D609B7EFD2A5950244C56|voice
+modules/single player/audio/vo/ru-ru/vo/den220_paedan.fsb|611968|8F3F85BC81CB9CC35DBE63A7B54DC4901F4F7A6D40963DFA9A8B2517F121F511|voice
+modules/single player/audio/vo/ru-ru/vo/den220_paedan_door.fev|10295|C51E82016C6B4691424702B4617C55F60187B40350063F391789C47317C56616|voice
+modules/single player/audio/vo/ru-ru/vo/den220_paedan_door.fsb|105632|A0F1153B0593800C9C98A9A6A5533387A127A335B1925D4A58EE56D379677B6A|voice
+modules/single player/audio/vo/ru-ru/vo/den220_pick4_seneshal.fev|3016|88E7C906444F94045F28E91D42DB2EFF5BAF67EE000BF349CD228A835E57FEB7|voice
+modules/single player/audio/vo/ru-ru/vo/den220_pick4_seneshal.fsb|62592|1117D21287C0A11F9BC8A67A148DA7E19A980491D6EC935E914A7BA6DEBBE890|voice
+modules/single player/audio/vo/ru-ru/vo/den220_pick4_seneshal_grd.fev|5255|0FCA05FD2965B9842BACCD7DF8E3530BE7453C344FEA9806CDB7CB8500E16873|voice
+modules/single player/audio/vo/ru-ru/vo/den220_pick4_seneshal_grd.fsb|400608|4BAE46FEEBBA6D0F0ADCE6B081E21EF152D72947F8E548F29AC324077763214B|voice
+modules/single player/audio/vo/ru-ru/vo/den220_pick4_sen_grd_fnky.fev|3112|121DCCBD853D6350B91A0EA94EFED26CCD12B5DD184D4DB8F27923868C3BD0ED|voice
+modules/single player/audio/vo/ru-ru/vo/den220_pick4_sen_grd_fnky.fsb|52320|1B890D6BFDAF31FA043789FB29129D2AEC3571517A8A8D0CF147D0842ED49628|voice
+modules/single player/audio/vo/ru-ru/vo/den220_sighard.fev|4116|9FCA953270B94475A42ED97E929961FB4EA1A8C85C9AAB8C642BFEED2FD67F6B|voice
+modules/single player/audio/vo/ru-ru/vo/den220_sighard.fsb|609312|9D5E2B478CF1B89A460151983DFCAE77481A35CC294F3781B96A0C523153D1B4|voice
+modules/single player/audio/vo/ru-ru/vo/den220_sophie_guard.fev|3845|5CD619FC5289D7BEE3CB89DD85AB59F20E81FD61C043DE857EA5C789F897B376|voice
+modules/single player/audio/vo/ru-ru/vo/den220_sophie_guard.fsb|182464|76D7E997C44D1F7AF1F002457420C67A2CB8A919C19FAF7852657842BD6F3FE8|voice
+modules/single player/audio/vo/ru-ru/vo/den220_waitress.fev|4699|81DA9C61BDD4FDF2600A26CB2561BF8D2E9D029108EAFBB0269ECA09FCD18D4A|voice
+modules/single player/audio/vo/ru-ru/vo/den220_waitress.fsb|464032|39178B77753208D48095D0939DB44ECFC1C7957B6ECF1DC13E8CB671CDBD87CF|voice
+modules/single player/audio/vo/ru-ru/vo/den220_wulff.fev|3830|BB45A98A6F40B5D8C35329FD9565A3BFD4CFF47A3060D181FC1D4CF43C416B4E|voice
+modules/single player/audio/vo/ru-ru/vo/den220_wulff.fsb|733952|E44D7B0B493754E22D1822398E741AA7FE9EEE1E3A01824A63A396E805A173CC|voice
+modules/single player/audio/vo/ru-ru/vo/den230_pick2_nancine.fev|11569|8CFA2C2E93AD485CC80B29C45D717F95DBFCF94A6174A3C0A12EF94A7C29C7A5|voice
+modules/single player/audio/vo/ru-ru/vo/den230_pick2_nancine.fsb|2284736|1F0F653C697137C3F6BAD9081A3F2A95821D66C6233224D08A69920FD107BD14|voice
+modules/single player/audio/vo/ru-ru/vo/den230_proprietor.fev|2800|2A82822674C61C830E1B9DC41476BAC5F540D9DB0A6CEA33C2A02EBDCCA88127|voice
+modules/single player/audio/vo/ru-ru/vo/den230_proprietor.fsb|58464|4255283BBC056542315859E50633694E10A6EBB502DC874AB435E74BEC36254A|voice
+modules/single player/audio/vo/ru-ru/vo/den250_marjolaine.fev|4844|E0246F9991316748F3AFDBEA501124452825A249A7B9CCCAEAB07EE0F6E0391D|voice
+modules/single player/audio/vo/ru-ru/vo/den250_marjolaine.fsb|1091744|815288AD30E1925906AEAC522CDB2C0BFDE04EE7C76E90360EAC3CF219AE01B8|voice
+modules/single player/audio/vo/ru-ru/vo/den270_weylon.fev|9183|49F88E1E5B7D7366C479B6432CE4D8D2C2097014E2A46D9946ABA4D5C24CB239|voice
+modules/single player/audio/vo/ru-ru/vo/den270_weylon.fsb|2456896|0CDE13575CC9B89BDA490051086476484FBF953673402E461BB24DE05ADD2DB3|voice
+modules/single player/audio/vo/ru-ru/vo/den300_alienage_guard.fev|3611|6DC789DE23A64068DB8D789F09E1E3AE6715EBAFB2A0BD8B9B7F8985839F2DC0|voice
+modules/single player/audio/vo/ru-ru/vo/den300_alienage_guard.fsb|357856|F753592AA5CB24F049F2919770E62968826C91983A9E0FEB71AA12D22A07FEFF|voice
+modules/single player/audio/vo/ru-ru/vo/den300_beaten_guy.fev|3376|164A0AB03B8C28A147B9758C7BE0C66490E328B41D0E59D5515E1C9A2FCB44B7|voice
+modules/single player/audio/vo/ru-ru/vo/den300_beaten_guy.fsb|165120|AE758A7F5DE8B8B293DA5EDC05B851B7C46497590302C3624A0436281A4A898B|voice
+modules/single player/audio/vo/ru-ru/vo/den300_crowd_elf_fem_1.fev|3574|0D59C39F3715F395047B5B36711722BEF2A292A04828F8D09CE105D7B193BBDA|voice
+modules/single player/audio/vo/ru-ru/vo/den300_crowd_elf_fem_1.fsb|205600|4F4C759F2C381C05E6A7BC839E5B2E389C0D8F362E52CE7BF6498A24A98CDC2C|voice
+modules/single player/audio/vo/ru-ru/vo/den300_crowd_elf_fem_2.fev|3781|EA8252FA4F512ABBFD51448185E30C6EAA321D4693BC92EEC7F7B13AF6E7D571|voice
+modules/single player/audio/vo/ru-ru/vo/den300_crowd_elf_fem_2.fsb|216416|7258AB6EEBFA9C44E73CD07529B8D90607334847395FDCBC0EFC7F9335EB2078|voice
+modules/single player/audio/vo/ru-ru/vo/den300_crowd_elf_male_1.fev|3868|6281B1B09DF7974EC4D6C15C295DC761156F9A159748619CCC85725C9170707B|voice
+modules/single player/audio/vo/ru-ru/vo/den300_crowd_elf_male_1.fsb|209760|406D79866A09E714B999CF238EED1BF90799379B4CB56F1EB4B1C19BA0A9035B|voice
+modules/single player/audio/vo/ru-ru/vo/den300_crowd_elf_male_2.fev|3588|5436F28B80862D8DE82B4AF086AFA96ED7189D6E4879544E422A41F6D7292C1F|voice
+modules/single player/audio/vo/ru-ru/vo/den300_crowd_elf_male_2.fsb|207776|722DDA50BB8E95D634F9C2A6052B7463F0B6B5EE05CCDA027A559FE44D60ECE2|voice
+modules/single player/audio/vo/ru-ru/vo/den300_elf_thugs.fev|3238|C3080CA594F47A00B9BCFCBC50DF90DF4310CAEF72CF0ADEEC0832A5D660869E|voice
+modules/single player/audio/vo/ru-ru/vo/den300_elf_thugs.fsb|134208|664E81C4DC74525F69BA85CD31085DDE133DB3341BEEFC5DFA951D1CCCFE17A7|voice
+modules/single player/audio/vo/ru-ru/vo/den300_littlegirl.fev|2992|004BC2F7393F47DDEDF00AD4A8ADD31E422656F4A9D880C8613E95EC3F5FFF0B|voice
+modules/single player/audio/vo/ru-ru/vo/den300_littlegirl.fsb|66880|772C06853179E96B1C5258344D7BDF6CA682B8ABD48650A9E06FD46FA70D2D6E|voice
+modules/single player/audio/vo/ru-ru/vo/den300_otto.fev|22145|F65309DD29C961DC3F55DF34C5EBD2F00FCDD922A30FED68CBD4165CA377DC00|voice
+modules/single player/audio/vo/ru-ru/vo/den300_otto.fsb|2492640|8AEAB5A158D676125391CAB4EE6B2B21CDE5D4F202CF375BF8943361EE85A9EC|voice
+modules/single player/audio/vo/ru-ru/vo/den300_otto_beggar.fev|4233|4FCFD23473B7FE2AA922CA5FE0C5AA83575C33210425E86F50317124A7A0ECEB|voice
+modules/single player/audio/vo/ru-ru/vo/den300_otto_beggar.fsb|470944|8B521E2553AD3355A3E810BD298AA722B62FDDE07A795F7A84792092F44803B9|voice
+modules/single player/audio/vo/ru-ru/vo/den300_shianni.fev|17170|3217EDCE8845B19993DBA999692C812E0DA6D6CC446FE0200BBBEB64962054C4|voice
+modules/single player/audio/vo/ru-ru/vo/den300_shianni.fsb|6625440|17971E4A02A7580ADC698097275095189DA99BE53BEAE343B1B12C603BAB5345|voice
+modules/single player/audio/vo/ru-ru/vo/den300_sick_elf_fem_1.fev|3560|445FB8441D77284D4CB45014B065F1BAC440EDE917ECF8416BBFFD00120E1059|voice
+modules/single player/audio/vo/ru-ru/vo/den300_sick_elf_fem_1.fsb|366656|2B2B4DFF439CEE7F6D6BB0BE0C906333CB91E4AB9E30B239D129C757519B6FA4|voice
+modules/single player/audio/vo/ru-ru/vo/den300_sick_elf_male_1.fev|3574|EB4B341F9E71C0291DC04DD10759DB9B911D2FC5189E815E10B65848A2FAF966|voice
+modules/single player/audio/vo/ru-ru/vo/den300_sick_elf_male_1.fsb|290784|780B17FAAFE15CA4DB805D5F949034DF54B70043C742F7F67D48178189222B63|voice
+modules/single player/audio/vo/ru-ru/vo/den300_side_guard.fev|3504|7613D7F9680E0E29509F82F671F1870E1B761A117D1403FABE9174D9C976EA69|voice
+modules/single player/audio/vo/ru-ru/vo/den300_side_guard.fsb|321952|579FF14AD6C69E7595F2BC2F8AE689B0AA2A2B2AB651D32146621C3E136ADB86|voice
+modules/single player/audio/vo/ru-ru/vo/den300_tevinter_guard_1.fev|4831|02F82995760EE1C6040D0859B6100A48E45B0EBDAF5CB5A1C2200B825F8CD8D9|voice
+modules/single player/audio/vo/ru-ru/vo/den300_tevinter_guard_1.fsb|790400|E7CB54172319252DC341E1ED4BC3DAEA8D78F3AF859E86D0ED0C33CC22633DD7|voice
+modules/single player/audio/vo/ru-ru/vo/den300_veras.fev|4833|A1233581458EF3E40A830DB74F8ACCD043E6D397507C86E05845C5E9A3E2EEE8|voice
+modules/single player/audio/vo/ru-ru/vo/den300_veras.fsb|798560|9682BF94F88558BD66A56DB4910C5D06E23C574F87BD71223DCA78DCF41C8B8A|voice
+modules/single player/audio/vo/ru-ru/vo/den320_alarith.fev|8264|BF401BDB2455222B72EBBFEE3BCCCFA33D2D88EB8074BAB2079AC2C418768AF1|voice
+modules/single player/audio/vo/ru-ru/vo/den320_alarith.fsb|2775456|1D4B4F2AC56F17025C67265E7E67AE177C86A90313A1B4D0B3A9623E698A1225|voice
+modules/single player/audio/vo/ru-ru/vo/den330_valendrian.fev|6519|B0B109ECE29985FF306E93D586FF3A6BF3AB14837E9E7D7D1DCE276D2B0A8260|voice
+modules/single player/audio/vo/ru-ru/vo/den330_valendrian.fsb|573248|7458D4511CE77A708FA0920F540E0981BD000955F79ACC3F75D1FAF5A0FE3D9A|voice
+modules/single player/audio/vo/ru-ru/vo/den340_captive_1.fev|3553|22AC524AA086C553E03DD2F34E13560F399C0BAA6E900D9DFAF79508DE766068|voice
+modules/single player/audio/vo/ru-ru/vo/den340_captive_1.fsb|225824|B3C32D894E54C43A813E09DB8C7B76600DFC1041F51CC8DE55F3A87B03109596|voice
+modules/single player/audio/vo/ru-ru/vo/den340_hospice_guard_1.fev|3160|F278A85665303EF24E06CBA4EF0C1C48C4FC0C350AA72DA17D3ABDBD2246D588|voice
+modules/single player/audio/vo/ru-ru/vo/den340_hospice_guard_1.fsb|57440|068AB2EC9EE3E17B016BE429D9ABBBECD0CC86DA88B226B390CEB40D2CFE3B12|voice
+modules/single player/audio/vo/ru-ru/vo/den340_hospice_guard_2.fev|3229|93EB1C52F79EDDBA18C37665EF93198502E68F0AA91047D2B4A8F4DFD9C5BD20|voice
+modules/single player/audio/vo/ru-ru/vo/den340_hospice_guard_2.fsb|64256|A761C1B63238188668789ECF36A37F6883CD2A1B4FC03178DAA38AED606040DE|voice
+modules/single player/audio/vo/ru-ru/vo/den340_supervisor.fev|3103|73AA7538476E0270A514886265A9F595C8BFCF52904C7CEBCED4F41BFB1F4D0A|voice
+modules/single player/audio/vo/ru-ru/vo/den340_supervisor.fsb|85792|44EF1141F3C36531215B86AD75D246C550159A061AFDE4536D3BF32989610785|voice
+modules/single player/audio/vo/ru-ru/vo/den350_alley_guard.fev|3258|D0482C05397EA144BC6237F2AD8563894FCB4A5325B339799C5F19995EA05A35|voice
+modules/single player/audio/vo/ru-ru/vo/den350_alley_guard.fsb|128224|00100C919A132A7381EC57C215893B263EEF8F7AE41A22777329E1312407728B|voice
+modules/single player/audio/vo/ru-ru/vo/den350_guards.fev|2968|73FC16F5D8EF1DC8635A8D932632EB5BDFBDBAC8F9A28863296417F9F399E35C|voice
+modules/single player/audio/vo/ru-ru/vo/den350_guards.fsb|52224|2DBAA52377B605DBD8073106FA0717190A86E8EEBDC6597C7433C67F4D964165|voice
+modules/single player/audio/vo/ru-ru/vo/den350_scared_elf.fev|4255|BC5396ACAB69B7226E3F54D458B3238E9D1BDEB8632C51CF754E953866450052|voice
+modules/single player/audio/vo/ru-ru/vo/den350_scared_elf.fsb|542752|CF8EA1C92DDECDC3A544CFDEF3EB75B0EDF50EA505BB870092DD3CF3341ABD43|voice
+modules/single player/audio/vo/ru-ru/vo/den360_caladrius.fev|10329|33C37931C6A8C5EEFC9537A6AE5E7FD9933B73DA68153EF278B8A2CF36BD0ADF|voice
+modules/single player/audio/vo/ru-ru/vo/den360_caladrius.fsb|2398112|0C2DE5E938E6914414DEF7B8AA4A5797C226F9CE75037FA7F6F1D3FB3CFA6C6D|voice
+modules/single player/audio/vo/ru-ru/vo/den360_devera.fev|4708|8C49E2D6D354396767487C14D236F233347765DD67708FE04568D59D2562CD72|voice
+modules/single player/audio/vo/ru-ru/vo/den360_devera.fsb|1020864|8D26EAEDF1A59A0F545C7CEB1A916B3D24F6CF3D82DD24F559FC39B8143930F9|voice
+modules/single player/audio/vo/ru-ru/vo/den360_father.fev|6489|E3028CA1FEAD637F95A677C0128FC65C524ACFF752251A145402AB84CB7D8D2D|voice
+modules/single player/audio/vo/ru-ru/vo/den360_father.fsb|1052576|1AA322867D1BD92F688DEF3D3E96A786E919040CC16737E1711FAF9E4D0466C9|voice
+modules/single player/audio/vo/ru-ru/vo/den390_blood_mage_2.fev|2806|2EAD967CC5937C1AE7AC96B6CEFB2DE556FC8199333E783B1EC9230D23359521|voice
+modules/single player/audio/vo/ru-ru/vo/den390_blood_mage_2.fsb|17664|4448B0775FD8E5C35A2F53EB1112E32FBEEA3EA2E3ACDA4C8AE7A872029626AC|voice
+modules/single player/audio/vo/ru-ru/vo/den390_blood_mage_intro.fev|2818|9B377C12A9F4B9F1ECCEBBCAC30FF667CAB38DCD45526C6BA145DFB4B5A3C03E|voice
+modules/single player/audio/vo/ru-ru/vo/den390_blood_mage_intro.fsb|11904|086238E384574A79AD10AC83B37826FBC4D5AE2D56A8D3EFC2598A4FEBBD5970|voice
+modules/single player/audio/vo/ru-ru/vo/den390_blood_mage_last.fev|2953|EE3F6FC7A3E5CF1F90D481D1DEA07EB75A6A558619334E1FD6BAA0BF31452B0D|voice
+modules/single player/audio/vo/ru-ru/vo/den390_blood_mage_last.fsb|43488|F2D9E20822417A523A6ECFFC16889150916CA3352A62665502ED4D7A2592FB4F|voice
+modules/single player/audio/vo/ru-ru/vo/den400_augustine.fev|6465|40ABA352A36D435A9EFB82738121C8F9E16E70B200746313DDE47104E21DE6B2|voice
+modules/single player/audio/vo/ru-ru/vo/den400_augustine.fsb|1153952|B167B7A7AD8A3F035B831677CDE0C9ABBAC28999E50DBD9FD39F59913C281300|voice
+modules/single player/audio/vo/ru-ru/vo/den400_captain.fev|8996|74BB1DB57FB0A423AE216F319EF59C79B772CDC6EB416871C755C63153B48C8C|voice
+modules/single player/audio/vo/ru-ru/vo/den400_captain.fsb|2145312|9E26F2C18F8003BD01255178F3FC969D375660216B84D2C2A36830A7AD0E3019|voice
+modules/single player/audio/vo/ru-ru/vo/den400_colonel.fev|5885|CE391675435941F08473EF3E05C63F9FD942313638FD30FCCA98F017B5EB4CFE|voice
+modules/single player/audio/vo/ru-ru/vo/den400_colonel.fsb|912352|9BA7FE8E2DC5E6DEE04578FCFBD284BD6CCC4EDD071C1EDA0D37792BFC2D88F7|voice
+modules/single player/audio/vo/ru-ru/vo/den400_equipmentguy.fev|4703|3892D89B9DE99BA69685B9969405DB655F4FC90D03405DE1CFAA674BEE7F420B|voice
+modules/single player/audio/vo/ru-ru/vo/den400_equipmentguy.fsb|703296|D5E493FA00D6698F5788E886E024BCB498CFDAAF7918207CC5820233DC5F6C62|voice
+modules/single player/audio/vo/ru-ru/vo/den400_frontguards.fev|12281|9CA650942F65617C7587A7086E59003CD1781EE5F0363406023A47ADD6C62FDD|voice
+modules/single player/audio/vo/ru-ru/vo/den400_frontguards.fsb|3305280|2FF32E0DF2F581720929EF1587A2EDF10610721C3D7777BA0EBD10D22D6A6B7B|voice
+modules/single player/audio/vo/ru-ru/vo/den400_jailor.fev|4091|71BA2F8533317727898FB1F35F9ECE989AE5D40E4DDE2CC5C0261F4185E0734D|voice
+modules/single player/audio/vo/ru-ru/vo/den400_jailor.fsb|341632|DF600D14155AE4DA497F1C15B8EFC72180CB1A9FDD8036C3DC4CD3538C11F78D|voice
+modules/single player/audio/vo/ru-ru/vo/den400_kennelguy.fev|2986|B1F43E2067A4A828F68CABEF5018C5A03298D73883C61746EC85291A64AF0B8E|voice
+modules/single player/audio/vo/ru-ru/vo/den400_kennelguy.fsb|28960|979803EDA2E010F714A81740F538B89240F3C8517CAE9F9C44EE743A425EC625|voice
+modules/single player/audio/vo/ru-ru/vo/den400_mainhallamb.fev|7531|43F7127D45A8AE61697168AD3383D5CD4B8B1DB5B64D3B8122AC6735467DD155|voice
+modules/single player/audio/vo/ru-ru/vo/den400_mainhallamb.fsb|1269088|6D78CA7052C150E7E3863C9AFA6F2258D7F85AD3583FEE4C45FDD8D1A14A4CE7|voice
+modules/single player/audio/vo/ru-ru/vo/den400_party_clicked.fev|4223|B49D1A5BBF9C1EB3A3B506CB41F2BC61F83488EC82A23F36AEE3E73263076306|voice
+modules/single player/audio/vo/ru-ru/vo/den400_party_clicked.fsb|178368|1293DD52408E864902CE967A98C020039B141BCC97CFD428BE2330CB2671E477|voice
+modules/single player/audio/vo/ru-ru/vo/den400_playerprison.fev|4654|BFB9F5F11D3DFD4CA485E723A99AC05348AAF0D9CF60BF59C27CB578F5E81673|voice
+modules/single player/audio/vo/ru-ru/vo/den400_playerprison.fsb|631680|5808E3B85C87D8FFAF7842DB54FDD076A45558CF7E51A87111DCB2777643E896|voice
+modules/single player/audio/vo/ru-ru/vo/den400_post_guards.fev|3631|253B4B4DA2F83966B70AC94FDF223F5722F71600209DAE09A42A52D8EDAC7087|voice
+modules/single player/audio/vo/ru-ru/vo/den400_post_guards.fsb|122752|197DFB7DDE6946E157872537786CAB7AA1F74EDBD77EE5A40D4289E58C13BFF3|voice
+modules/single player/audio/vo/ru-ru/vo/den400_prisoner.fev|2794|6570676B097CB924F9489C0147B5A8D1BCB8442D9224C3B3E587B62FD8FD06BA|voice
+modules/single player/audio/vo/ru-ru/vo/den400_prisoner.fsb|23168|453253AEEBEC9E40BF2E6B8452351200BFD74E72B89AFE728E0E669EDC5A817B|voice
+modules/single player/audio/vo/ru-ru/vo/den400_rescueparty.fev|20111|FE12C03425FDC94DA780F0F22F9EA07D176F253B738751AC40824BBFE8818E08|voice
+modules/single player/audio/vo/ru-ru/vo/den400_rescueparty.fsb|3318528|F3A04619150CB10929FA64936267F41211E9183C5AC512247FE28BC2967C3A86|voice
+modules/single player/audio/vo/ru-ru/vo/den400_sergeant.fev|6187|05FC7BFDFEE5FD28896ACD21C0ACA63789D6E036B882A5FBB1EBCC81FB6DD4B6|voice
+modules/single player/audio/vo/ru-ru/vo/den400_sergeant.fsb|1093408|1B029C467A7241A90B5E922FEF29C7B46DE0907C14A6AF2D8D682DE39A28119B|voice
+modules/single player/audio/vo/ru-ru/vo/den400_storage_guards.fev|6195|DA8E41FA73C8708CA1A82F274D896A0D53F579E068A9D58C4E0D3A43B269F628|voice
+modules/single player/audio/vo/ru-ru/vo/den400_storage_guards.fsb|996416|E18D8060C7C6007C6451CA6E6139773FE0A9D0ED92DB070C35F5205D7AE9F116|voice
+modules/single player/audio/vo/ru-ru/vo/den500_frontguards.fev|4168|98476C9527FCC3DB3AEA33F701705D818A5F1FDE941AB052FAA8680B17722138|voice
+modules/single player/audio/vo/ru-ru/vo/den500_frontguards.fsb|522528|AF02983B86474C60F2991F20707856B4EA80C608B12B797BF967BCAAE2DE9DC7|voice
+modules/single player/audio/vo/ru-ru/vo/den500_patroller.fev|2797|DA7F4B23A7EF8510219D9485991BCF8C31480E83600389B387299B0B22C6AD13|voice
+modules/single player/audio/vo/ru-ru/vo/den500_patroller.fsb|9728|3E9FBC978CFB98D0C624B96D3112AB8CB4DE7B26F6D70BC517118A3A98F50952|voice
+modules/single player/audio/vo/ru-ru/vo/den500_rear_guard_1.fev|2806|3BE592BC2B9F3AA5F575A223BE5ACC05E4E1E7EA888DFD8A389525B9AE5C9917|voice
+modules/single player/audio/vo/ru-ru/vo/den500_rear_guard_1.fsb|6368|EA378301F3FA1BC0575BCE812FAE6DAA30B21EDD17C630F502EB1FA7BDF7348E|voice
+modules/single player/audio/vo/ru-ru/vo/den500_upperwatch.fev|2800|4CC46CDE2BF88E107A4F48209850FCA59231A5DA1F16D7948DD5887DF1FE68D2|voice
+modules/single player/audio/vo/ru-ru/vo/den500_upperwatch.fsb|11424|F92B59FCE005075779B65E9E1C30F2F5040C4925C689E3239EF8F9327D6450AD|voice
+modules/single player/audio/vo/ru-ru/vo/den510_anora.fev|30022|F718B5F3D9AC5A7ED9AF8D2243D202E79DCE8B0505D7F14FF92FFA3BE2DB1FA9|voice
+modules/single player/audio/vo/ru-ru/vo/den510_anora.fsb|7852064|49DFE66D6CEB2F24F9239B46149C63B44EBBD993FC4B91411D1B02C2B995151F|voice
+modules/single player/audio/vo/ru-ru/vo/den510_armory_guard_1.fev|3084|8A3C8B4E103C0E87DC43716739D4CB58367074EA93A46B925C30DD01F6F39432|voice
+modules/single player/audio/vo/ru-ru/vo/den510_armory_guard_1.fsb|90720|624818AB732484399AD84EC0FD305AF5537912F2D03BF03C73CAE0EAF525B96E|voice
+modules/single player/audio/vo/ru-ru/vo/den510_barracks_guard_1.fev|3098|4FBF7FD43DD37153B85941AD485E37824C6A38340826EC191E17593943754F0C|voice
+modules/single player/audio/vo/ru-ru/vo/den510_barracks_guard_1.fsb|53312|BE71AC03DF6796DE9B5F0456B294D2CDFA6E522F772C723084EBE499B0FE4E0E|voice
+modules/single player/audio/vo/ru-ru/vo/den510_barracks_guard_2.fev|3098|3B26A8A3222913D4391EA2F86CAE248B442F4ADE00E2E6060369D7FAEB52C56F|voice
+modules/single player/audio/vo/ru-ru/vo/den510_barracks_guard_2.fsb|62208|3F2F473ECCA5621F24C042E0CEBF148C4101B7064F6CE11379913E0AC19B2AA1|voice
+modules/single player/audio/vo/ru-ru/vo/den510_captain.fev|3035|B29CB09CF3DA0251906C774DF8C221ADC451F6478C0F68E80E13831C8A2EF656|voice
+modules/single player/audio/vo/ru-ru/vo/den510_captain.fsb|138720|B295E5B38043D265B97514C3AAA391AB9CC73B6C091062F3FC9FE41724A926D6|voice
+modules/single player/audio/vo/ru-ru/vo/den510_cardplayers.fev|3908|39529A2962045AF148F6FABA2F25176EBA0F4ED69A10AC7C805C5B8610B7DDAF|voice
+modules/single player/audio/vo/ru-ru/vo/den510_cardplayers.fsb|230368|037871544DA9CEB2D38FCCE65972C89497FFBA25E9D20E152BBA9987DA24B2BF|voice
+modules/single player/audio/vo/ru-ru/vo/den510_cooks.fev|4142|F055E4F96C3343094031EE48AA5A2D82AF3F2A8EC556423575F91B76F3728D33|voice
+modules/single player/audio/vo/ru-ru/vo/den510_cooks.fsb|430880|5014E330572558F94653024E2FC1EDEB11CEBBD672FA5DB711F860E24C98AA37|voice
+modules/single player/audio/vo/ru-ru/vo/den510_cut_riordan_intro.fev|2963|AE64A0DA082FD46C414A27D6689B13BCED8925DA0649B6470C40D66C632E11E1|voice
+modules/single player/audio/vo/ru-ru/vo/den510_cut_riordan_intro.fsb|56256|A69C155FC7F1F0F924131A5CED7953C93CD8E6AA958F09401DE6A0361F570DE3|voice
+modules/single player/audio/vo/ru-ru/vo/den510_kennel_guard_1.fev|3084|0B41724600A7228BB11D522AAC539C3AFAB43B6C085F9D7041916AB0AC99257F|voice
+modules/single player/audio/vo/ru-ru/vo/den510_kennel_guard_1.fsb|96256|189596520956A09194725D9627F5520A0DC2287EA93876CBF4EC208C86EB1A13|voice
+modules/single player/audio/vo/ru-ru/vo/den510_ondutyguards1.fev|3077|1A6F3B3ABF5BE7D109E2EB780D15F8186E4A7E6B85F1C7F9C4F2E2E6F853D628|voice
+modules/single player/audio/vo/ru-ru/vo/den510_ondutyguards1.fsb|52096|AD6C004D827F08F3848FCB88E0A672E25F7E40E7BF1E11473F1A78279EE16862|voice
+modules/single player/audio/vo/ru-ru/vo/den510_ondutyguards2.fev|3077|259E19BB3E2AC18FF432441394A59FF45953FAE4EB891B822C8AA384CCB10C98|voice
+modules/single player/audio/vo/ru-ru/vo/den510_ondutyguards2.fsb|60480|1A87810969D9175A732811E3D834E1F75FBAC35E9DA64273DA629226C2FCA241|voice
+modules/single player/audio/vo/ru-ru/vo/den510_riordan.fev|8386|F8D2D02425A654F1EBFA593D1B69D0E3696AB37F88E33F58A85B0B2A6620E5CA|voice
+modules/single player/audio/vo/ru-ru/vo/den510_riordan.fsb|3460608|F844D2DFB35C0794B95663561B4FCEFD604BFD5BB5DD426CCF1E8EF757692362|voice
+modules/single player/audio/vo/ru-ru/vo/den510_servant.fev|3079|F1F35A28AB7C310399AD69FC1D33D3D464FECF68C5726935077F32538995FD4A|voice
+modules/single player/audio/vo/ru-ru/vo/den510_servant.fsb|73760|A226254E534AF7A45652FCABC90488194A28F61CC08CC13C9BEF3932D0C95DF4|voice
+modules/single player/audio/vo/ru-ru/vo/den510_walkingguards1.fev|3084|1BA803F8ECDBE84B4DB4E7C17E158DBC08AB3ADDDA7C91CEA6FA9D10468B82F4|voice
+modules/single player/audio/vo/ru-ru/vo/den510_walkingguards1.fsb|127456|9037995523BE3EF998634B39F03D01AC613D192246DC1EE548279706CF8EA9C4|voice
+modules/single player/audio/vo/ru-ru/vo/den510_walkingguards2.fev|3084|511A1E9D5B4A4F8D843272B63FECD1655EA546DCED14C7811DAF60772C6E79FD|voice
+modules/single player/audio/vo/ru-ru/vo/den510_walkingguards2.fsb|86176|38845C77C07FC3B9908B42BA27D3C10DD32E6295A29F84CFB71A20D3A4F45F92|voice
+modules/single player/audio/vo/ru-ru/vo/den511_crazy_victim.fev|3713|33CAAC0BEC84C5AB0B73583A2DC625FB4A60F7BB5037546F2D9F44CEDA8987B8|voice
+modules/single player/audio/vo/ru-ru/vo/den511_crazy_victim.fsb|350848|5ADE808BF378816FB58726CB0685F3500336DCBF777D21516211A60379D105EA|voice
+modules/single player/audio/vo/ru-ru/vo/den511_gatekeeper.fev|3039|7EDEB890821A4CDE3A900EF75525B5738B0C0002F79EBCE7D1C66CB7BF4C9BEC|voice
+modules/single player/audio/vo/ru-ru/vo/den511_gatekeeper.fsb|96960|CA16C91F945E01192911F33A8C2CC3B612F312D7201D21388980E3F721B758B7|voice
+modules/single player/audio/vo/ru-ru/vo/den511_howe.fev|5826|29BC1BBCC80E033DB8FAE9A6A934D0824CBCE77B7104E9E23473A0A821801364|voice
+modules/single player/audio/vo/ru-ru/vo/den511_howe.fsb|1392576|DE149298CAA4928FE2710727E02B6116E404D1154C927E35188B34BD083EE20C|voice
+modules/single player/audio/vo/ru-ru/vo/den511_irminric.fev|4327|6E802EC64FB45FC3A1B3F129543258F829122974225D2E14BD8F30CCC2A1C37C|voice
+modules/single player/audio/vo/ru-ru/vo/den511_irminric.fsb|885024|AF01A31E1802302221C4E58AEDF971B71DBE555D4CD5132164259ECE22A75A36|voice
+modules/single player/audio/vo/ru-ru/vo/den511_oswyn.fev|4302|39C747BF0ECF58DDCFF867AAD98D57BE0C42DEE775AE1038AAFC9859FC7B6C76|voice
+modules/single player/audio/vo/ru-ru/vo/den511_oswyn.fsb|710912|D6A440610B43181AEF59CF4C8D302EA0A4841D78E99C6600305D34B9C25C4063|voice
+modules/single player/audio/vo/ru-ru/vo/den511_soris.fev|11618|A73922FC6457E20CDDCD64925F43EE8B0A4BD7F9B86A1B2514C95E36CE5436EE|voice
+modules/single player/audio/vo/ru-ru/vo/den511_soris.fsb|4341440|CAFB2B1CADAB43AC46B8E9BA18F81FC434A413399104F78CC92958F4CD3BB4BA|voice
+modules/single player/audio/vo/ru-ru/vo/den511_vaughan.fev|7227|0ACF929BE61198432ED61E0532EBDD8ADE235856E39592A4C747A2D307822D6D|voice
+modules/single player/audio/vo/ru-ru/vo/den511_vaughan.fsb|1686272|A79C3E4B2AC2CB8635C0AC302246D0C8A3E1D08F3DAACC22EF73E796364CC22E|voice
+modules/single player/audio/vo/ru-ru/vo/den600_landsmeet.fev|194799|E1393DB146B455FA7BBA3CCE4145135957C9F0C17F3D42A996ADB9A6B4778CC3|voice
+modules/single player/audio/vo/ru-ru/vo/den600_landsmeet.fsb|12176064|79DA5C54DD0EDB6F44B90A8E8DADBBD8DD17BAC015F92BA2917BA2E2993A3106|voice
+modules/single player/audio/vo/ru-ru/vo/den600_landsmeet_intro.fev|5348|35DAE138B3A2B4607A7FEA566F12A31A5938B7637ED6756FACE905A871F68A71|voice
+modules/single player/audio/vo/ru-ru/vo/den600_landsmeet_intro.fsb|209760|DEF4830C08CB246817CD419715945E926F32DB0BA95FB9385CD55EE5AB23CDF0|voice
+modules/single player/audio/vo/ru-ru/vo/den600_loghains_ritual.fev|2953|39490D9ADBF44672E04D865CAF0FE7EEE707133C060433BF8BAA48A7AB489DA3|voice
+modules/single player/audio/vo/ru-ru/vo/den600_loghains_ritual.fsb|48800|9783DD9D088423EA038FE409ECE1495FDBA0375A078A4494A28EF320A7E48920|voice
+modules/single player/audio/vo/ru-ru/vo/den700_priests.fev|6678|52796819A514A91D117AAF3627428C3B3C74510321A699D428E0888FAE8A4833|voice
+modules/single player/audio/vo/ru-ru/vo/den700_priests.fsb|2279584|FE1B39A9676230AA373DD16A0AF18D9848C97BDA98930100BB19723403CB2594|voice
+modules/single player/audio/vo/ru-ru/vo/den700_templar.fev|3994|BE6473BD12F95A1F2F83216B69661C9F6390A2EB8B0CABF0FDECDEEF924201C9|voice
+modules/single player/audio/vo/ru-ru/vo/den700_templar.fsb|592800|8C734FBE9EB45E86AB66C8EF891C4BE8D435801A922485D67EAA852476A70A1B|voice
+modules/single player/audio/vo/ru-ru/vo/den911_soldier_1.fev|3112|392B7834BD70D758317840E6389B2115E2CAE3F1739C5E757B2B305F29FF3800|voice
+modules/single player/audio/vo/ru-ru/vo/den911_soldier_1.fsb|107872|BCABB43B52E6AF0356A7D49B4DA2B452985D14D88CF064835E7E80A31BB636C4|voice
+modules/single player/audio/vo/ru-ru/vo/den912_soldier_1.fev|2986|C3D967004019F5117AB2B4A9C4F61E039386A7EE95B400D5FA702755CB2CAAA5|voice
+modules/single player/audio/vo/ru-ru/vo/den912_soldier_1.fsb|32352|4A797A1B7C552AF67DF9A9CFBEF21D723F0D457C4718AFE30049D19EDC4162B1|voice
+modules/single player/audio/vo/ru-ru/vo/den920_taliesin.fev|4902|82206EE72EC758EE78E567A58A0EB2887168031EC3649CF5A67E43D3B7D949CF|voice
+modules/single player/audio/vo/ru-ru/vo/den920_taliesin.fsb|822720|7B3D99FE7D138934E1B5ED1A1CB84D44C95D98DF01E4D141994C95D7938F6BD6|voice
+modules/single player/audio/vo/ru-ru/vo/den950_thug_leader_1.fev|2926|53F952A6A9462E1F9164C10EE1B23DE9368D891CA0CF00562C538C271C9DE9E8|voice
+modules/single player/audio/vo/ru-ru/vo/den950_thug_leader_1.fsb|59360|19BD1AD08FADF477435931242DEF61F0B22620F8D2566834B5FDB7950FAFD0EA|voice
+modules/single player/audio/vo/ru-ru/vo/den951_thug_leader_2.fev|2809|82685A3BD43F78A59ACA0732A9F45DC890B51FA56DAB85136F6B334E99D3E397|voice
+modules/single player/audio/vo/ru-ru/vo/den951_thug_leader_2.fsb|15744|CED8B6426A61F69C202FFBE8C85B1EEAB3F9D67A6CFBEB78393D3A28227AA56F|voice
+modules/single player/audio/vo/ru-ru/vo/den952_thug_leader_3.fev|3077|89EAF2C3F5656F599E66218AA999CF47D6E36CFC5DBBC25FF1D4F3F19D34CD2D|voice
+modules/single player/audio/vo/ru-ru/vo/den952_thug_leader_3.fsb|89792|9F3D51EDFC37BA392EAA9A53A38B85FD2D0AFB49A7C77CB1C9E4F14723542700|voice
+modules/single player/audio/vo/ru-ru/vo/den960_eerie_children.fev|3016|120D0C16CF548F299C38E75FF36524C8B1B6A0A11FF039DFF481FDD90BFAD141|voice
+modules/single player/audio/vo/ru-ru/vo/den960_eerie_children.fsb|91616|76D8162A2D9AC220163F79904815E6C90B41336D4AB8823B110C3D155E4829E5|voice
+modules/single player/audio/vo/ru-ru/vo/den960_eerie_children_2.fev|2958|524BE8BD55E06102C685656C8A1CA5D79845AF0E59B1B53E550BA05AEB50E999|voice
+modules/single player/audio/vo/ru-ru/vo/den960_eerie_children_2.fsb|71840|736AA455CED1838617B47E4917B1018A143FDEAEFF6F2F746A58DAD6CB8EF298|voice
+modules/single player/audio/vo/ru-ru/vo/den960_eerie_children_wsp_1.fev|3126|F2E03BE6395B97C1971E9A71631E07F8465FC6779DD55F0932A9345CD9B04821|voice
+modules/single player/audio/vo/ru-ru/vo/den960_eerie_children_wsp_1.fsb|172576|3755EE5C05098087EC5B94A1EFFAD3D919A817CA0366BE126739787BC52B9270|voice
+modules/single player/audio/vo/ru-ru/vo/den960_eerie_children_wsp_2.fev|2978|2BAD63E1C22565EF366C30522D8C12DBDDA9C448D90A882B82CB9BE88DDE0FB4|voice
+modules/single player/audio/vo/ru-ru/vo/den960_eerie_children_wsp_2.fsb|75648|7464CFF855BBBE79525EEC4B285B26D94389B90DA13109302C468F382F21B57A|voice
+modules/single player/audio/vo/ru-ru/vo/den960_ghost_child.fev|2998|83DDD88EE3575B5EE7C6164385F28C75BCB9408103E3FE135F568D1D5A8DA225|voice
+modules/single player/audio/vo/ru-ru/vo/den960_ghost_child.fsb|96160|03CB1682D855FEF4F6AFE4AACDDCC6A4F1343C5503B190E5C9BEDAE3107AC259|voice
+modules/single player/audio/vo/ru-ru/vo/den960_immortal_ghost.fev|2880|5D74C9706C5EAB734681B43FD099B1620311908EBDCEFB58BC95AD29B27CE215|voice
+modules/single player/audio/vo/ru-ru/vo/den960_immortal_ghost.fsb|70080|38F0AD20833B12FCE2B5BAD005106087F100ADF7249E72201BFBA64E4AC89EEB|voice
+modules/single player/audio/vo/ru-ru/vo/den963_chase.fev|2785|8A7E4EA4B7B9C64B442A8DD053C2F88E19A883468B2699946FF204D156E5F11C|voice
+modules/single player/audio/vo/ru-ru/vo/den963_chase.fsb|17664|7D2CC071FA75026CFD44E4B38186D293C6DB878BEE7BAB77937FF0BBFCD4580B|voice
+modules/single player/audio/vo/ru-ru/vo/den963_hostage_crow.fev|3317|F87BC8C4F3E62518057AD2AC6A8216EF468D4D094CFAB1C2210F0AA99DD49D10|voice
+modules/single player/audio/vo/ru-ru/vo/den963_hostage_crow.fsb|108352|9A9BD1385F4D551DBE0BBA7A3FA85F2DC724DB0EE6193461A308545D9A319803|voice
+modules/single player/audio/vo/ru-ru/vo/den971_drink_servant.fev|3144|E24B862ECE4EE893E41AFF0DEC64066392A9941678AF674D6B44A82A6970344D|voice
+modules/single player/audio/vo/ru-ru/vo/den971_drink_servant.fsb|90112|30EE24566AF295DD98DCC5DA7A6FB02ECD31DD3F75EF023BD1067F7DB80B3577|voice
+modules/single player/audio/vo/ru-ru/vo/den971_generic_guard.fev|2943|8D139C77D1AA63FC8296E3367DD27A9310D5E4A21B5D7BC049917834FBEF8FD0|voice
+modules/single player/audio/vo/ru-ru/vo/den971_generic_guard.fsb|44960|499E876AC58D9F004A0BC685536E14A491E6ABB242CF79536FFB85F059174ADB|voice
+modules/single player/audio/vo/ru-ru/vo/den971_gossip_guards.fev|3412|948FF45355528B608907FBDEBBF576E6B7287F9963DA60FC8526BFFCC0BFC63F|voice
+modules/single player/audio/vo/ru-ru/vo/den971_gossip_guards.fsb|196800|5F30A1DA3D35ADE4F02C6657BEA85304FFAFDAFCCFB9BFC804D8548945E588A0|voice
+modules/single player/audio/vo/ru-ru/vo/den971_inner_gossip.fev|3664|2504E6E4EAA2D6719D68AF920AF8DB9429166CEF056F7176C8755E2C216A6AA3|voice
+modules/single player/audio/vo/ru-ru/vo/den971_inner_gossip.fsb|235744|99117A2F09A0198D0C869F035CC0BC7D858F8070FE17B2C219F7A507D1AB6DDF|voice
+modules/single player/audio/vo/ru-ru/vo/den_herren.fev|12561|F43CD94B7D3A02AC0C64D2E089994B93BF0C77709EA58F37F106E3A85E5D3FFD|voice
+modules/single player/audio/vo/ru-ru/vo/den_herren.fsb|3427072|701111B4C063D51C398D15531941579D060D5A356938165D22FB0C4662D189A1|voice
+modules/single player/audio/vo/ru-ru/vo/den_justine.fev|7437|4E7F29ECF81F49B59738C7E8AC5FCAAEFE3A7011BDF36548988E9B30978C61D6|voice
+modules/single player/audio/vo/ru-ru/vo/den_justine.fsb|2890272|5966B1418449300410C859FACDB91A8224362BCA13EEDEE49329FF56FEF21A6D|voice
+modules/single player/audio/vo/ru-ru/vo/den_liselle.fev|5136|8607C7A3263BD0EFC4A56F6DCAC828DC95C663B9E3023109A3EA864C7B21646C|voice
+modules/single player/audio/vo/ru-ru/vo/den_liselle.fsb|1132480|F2EB6F3D1EA5A6A0DDF97E2F7273A09FCCDFDA2519835F53AA0EB42E40A8D08A|voice
+modules/single player/audio/vo/ru-ru/vo/den_wade.fev|3657|584AC501D27F6AF1395E531F359692C85B2464AEA845CE20461D146D4C4AEE36|voice
+modules/single player/audio/vo/ru-ru/vo/den_wade.fsb|389024|70A311521D5F4FA2F79E96CE49EE70B9283FCAA8A3589839C63255EB8B0561DE|voice
+modules/single player/audio/vo/ru-ru/vo/dog00cr_main.fev|7623|4DCB453C00CB7828596022B2CEAC661BE10FF84C1105AE923213472125BB8C9E|voice
+modules/single player/audio/vo/ru-ru/vo/dog00cr_main.fsb|1772608|F1A6456C63244DA6AC7F8C5ED36CD5AFF30F94C2ABFC839F2401953A4D820D70|voice
+modules/single player/audio/vo/ru-ru/vo/epi_alistair.fev|7665|2EAA7BCC208575520CE6A3AC91DD3342EECD68D4922370BF26F275DA49D74159|voice
+modules/single player/audio/vo/ru-ru/vo/epi_alistair.fsb|2449632|956782D03102A82B17F25ED05FA30792E18917CB6862247C8B420F776039F64D|voice
+modules/single player/audio/vo/ru-ru/vo/epi_anora.fev|4495|DFFC7E7FFA352446941568FF56235D42E5EA4647296D1871859E89CA5E6D9227|voice
+modules/single player/audio/vo/ru-ru/vo/epi_anora.fsb|1038048|DE1BE8CFFC4C79B1CAFC147C6ED001090EDB1946926F3E04BF363E341679D984|voice
+modules/single player/audio/vo/ru-ru/vo/epi_ashalle.fev|3751|67BE527681722E5FB072FF61B1A17EEA2F7FBCC2C32CB3471CA769285CB3002D|voice
+modules/single player/audio/vo/ru-ru/vo/epi_ashalle.fsb|736512|91839CAF71BD76B5155542553A508946352594B5831C30C264D2D88FBC0B69A7|voice
+modules/single player/audio/vo/ru-ru/vo/epi_cyrion.fev|3788|19962FD590B5AE339016451DFCE356BBFFC2DE6E309C9A1249BD5D53059FD563|voice
+modules/single player/audio/vo/ru-ru/vo/epi_cyrion.fsb|710272|63B5B47B42DAA6E87C716A6AAAB21F8C686C6F877841154FACD1D419714F52CD|voice
+modules/single player/audio/vo/ru-ru/vo/epi_eamon.fev|4327|5A7B6A08DE84D7660E531D67F03FAADD051CA1D734C8367154E76E0E2614D208|voice
+modules/single player/audio/vo/ru-ru/vo/epi_eamon.fsb|1139936|EBE64E4685AE99B283C342DF2FD0AC1DF7751A6557EC463CF046B5E688442BFB|voice
+modules/single player/audio/vo/ru-ru/vo/epi_fergus.fev|3902|018AE42537734FB198E7C6F2E768EE204A3F7226507010083E888ABB1DC7107B|voice
+modules/single player/audio/vo/ru-ru/vo/epi_fergus.fsb|624896|FEB6D1DA9C0F7285019FF48C85492432F51673B65A8DAB1B15653CF5C1C46726|voice
+modules/single player/audio/vo/ru-ru/vo/epi_gorim.fev|4103|8D1236DC87EA95ABA36CA3100F3596FE01BA75D450D229F4670BAA1E5459DBE2|voice
+modules/single player/audio/vo/ru-ru/vo/epi_gorim.fsb|870848|935CDC828BC180BD361A6D83A242B57AC3C2E6312A8FFCF7E458F7A6CE938FAE|voice
+modules/single player/audio/vo/ru-ru/vo/epi_guard.fev|3112|92454242E358A39F6E091A6B017D9636AEB47AB3214514EDC827579E5236C7C5|voice
+modules/single player/audio/vo/ru-ru/vo/epi_guard.fsb|150880|EF2F463E966E70431FB3712A80125AD8DDF8DA999A257BB71CE0022E4B190113|voice
+modules/single player/audio/vo/ru-ru/vo/epi_irving.fev|3560|243379928DB4CEFC0B9A38052973612C4D184D7C94C6D2D2264062E923CD66B8|voice
+modules/single player/audio/vo/ru-ru/vo/epi_irving.fsb|796992|6EB4BB9E025D438D8A9441AA6733275A96B082A678D82FAC10692B6EE2261E15|voice
+modules/single player/audio/vo/ru-ru/vo/epi_leliana.fev|6593|0A1836E131D03CE465EBF45702F56DA91E25F5990D0DB7DCA0A064C7B9F7DB3D|voice
+modules/single player/audio/vo/ru-ru/vo/epi_leliana.fsb|1794848|6FDE6EE82AFCDBFF48C295973F9C10F2E29610375AB6AF12378DCBD46BB5B371|voice
+modules/single player/audio/vo/ru-ru/vo/epi_loghain.fev|5027|7F07745E8A79A11D82BB9D84A78B74D441C5B00B5C082576BF329B75A6E05DA6|voice
+modules/single player/audio/vo/ru-ru/vo/epi_loghain.fsb|1063744|AEDD93770D9A2EC58FA81E67736F28A5B9DF3CF5CBAD64E3F7C5C938E2063659|voice
+modules/single player/audio/vo/ru-ru/vo/epi_nobleman.fev|3257|67C158CD6949DE83B07E46A8A1FD538C2B26CF08F48D3931AAA622EA6764C832|voice
+modules/single player/audio/vo/ru-ru/vo/epi_nobleman.fsb|195712|554B128A0B06D8D3B2557125AD1902CF48238EA6E173B86E728F077EEFC68A21|voice
+modules/single player/audio/vo/ru-ru/vo/epi_noblewoman.fev|3279|EBF46C12E11751F0FE3A14ACA242DC6B9C126A41FDD75B1F5286C8199D142CA3|voice
+modules/single player/audio/vo/ru-ru/vo/epi_noblewoman.fsb|176736|1BCDBAA3953DDF590F3CA54E84D8C159A445E4E244DEBAA0EDCCC32D9291D285|voice
+modules/single player/audio/vo/ru-ru/vo/epi_oghren.fev|4700|DFCA164CBF2FEC744CA4956DA88B57C5690551683FEA5D28EB74C37D49217B5C|voice
+modules/single player/audio/vo/ru-ru/vo/epi_oghren.fsb|1089600|8AF3026FE8F2E5AFA22A4AE7CD01BA24FBE081420C7AE7DC5E837ACF183A9BAE|voice
+modules/single player/audio/vo/ru-ru/vo/epi_rica.fev|3691|3637A98D12623DA9EEAF459A839A612BFDD0E4D14979397E588A5433F2F7A719|voice
+modules/single player/audio/vo/ru-ru/vo/epi_rica.fsb|660416|61507742F310F472218F41CC570D48EB1FBDA275657A1F0819B00B428BD811BB|voice
+modules/single player/audio/vo/ru-ru/vo/epi_shale.fev|42654|B5FB49DBDD6DDC6509ACCC02C0C2BFBEA1A5EA92084EDB24D3F3C6D7101E129D|voice
+modules/single player/audio/vo/ru-ru/vo/epi_shale.fsb|2077792|A516C981A1FB99E17A8D3A468CC47952C5E0C07586BF6505D75BC198D59A1E62|voice
+modules/single player/audio/vo/ru-ru/vo/epi_sten.fev|5341|E1A1F149E317E19A21B6331C264857ACAA30C4F844B3F88E0D8B2B6D167C2843|voice
+modules/single player/audio/vo/ru-ru/vo/epi_sten.fsb|1659872|F046790C621630A641A9A58A348E1BA0E8F7F3EBC70F83C78D727C2C18BB935F|voice
+modules/single player/audio/vo/ru-ru/vo/epi_wynne.fev|5391|2676C8CF260AF005A158253E77EB158E984582F5EE6A8E55303A047471682173|voice
+modules/single player/audio/vo/ru-ru/vo/epi_wynne.fsb|1587072|27897E42C61F3A1D7D18EB18AB5EBB1B32C4053005BE5A3382A69F9B62196CA2|voice
+modules/single player/audio/vo/ru-ru/vo/epi_zevran.fev|5384|1F7BA1E379E01205268DA7A9F0B4E412D408AEC69674F50464C83AF45230AFDB|voice
+modules/single player/audio/vo/ru-ru/vo/epi_zevran.fsb|1445184|1141EE7AFE5430EDB170394DDE7E7145B935960C16ECF405521F0326FA758340|voice
+modules/single player/audio/vo/ru-ru/vo/flemeth_plot.fev|5912|D2D34D4649D9B555808364AF58FE3294F78EFA35F809FD89DDD313AFCB979A41|voice
+modules/single player/audio/vo/ru-ru/vo/flemeth_plot.fsb|1756064|9B678785609CA17EE4DB97A5E5563905352532EED5C265DE7E72AFB50B236EE0|voice
+modules/single player/audio/vo/ru-ru/vo/gerient.fev|3957|B33584587A10971F7213ED65A5A3780A0A1271179B7CE5A896282E51624E94AB|voice
+modules/single player/audio/vo/ru-ru/vo/gerient.fsb|891200|1FFFD50F4B966F7F27097D8B9237CA4B16C4173650EF908A997270CAB17FD20B|voice
+modules/single player/audio/vo/ru-ru/vo/lel00c_assassinleader.fev|3998|78D80854A7AB8552C05195DE539EA12B4CA7C467BF19626C07DB856ACAD7C050|voice
+modules/single player/audio/vo/ru-ru/vo/lel00c_assassinleader.fsb|510560|55DD79FDE50482EF0C6733FF0BDEDB3E8E331F968FD5FE71939B04AAF81EC857|voice
+modules/single player/audio/vo/ru-ru/vo/lel00c_nugcatcher.fev|4420|94645DE7CAF667E6CA768FC462FF48E4D099EA6473C3416742678D1A41E80237|voice
+modules/single player/audio/vo/ru-ru/vo/lel00c_nugcatcher.fsb|491776|CA184C6AD36A6A3C2F3A4E224D540F6DBBEC1E3CF8E9B18E9D42ADEE0F516329|voice
+modules/single player/audio/vo/ru-ru/vo/leliana.fev|56213|C231BD51BD580FD8191C096164C31B0BA749434D95569490E890C7140CF62D3D|voice
+modules/single player/audio/vo/ru-ru/vo/leliana.fsb|30889504|BE4EAAD744753EED8FCD7F294F965E2462341C77CE48846788896C0F3C088BAB|voice
+modules/single player/audio/vo/ru-ru/vo/lite_camp_emiss_dalish.fev|3695|F7361115F0C88E2E801CBBB1E9F2B9B4E58C4D1565726C48F9FB20DF2D92FA7B|voice
+modules/single player/audio/vo/ru-ru/vo/lite_camp_emiss_dalish.fsb|324576|CBC32409840BF347BC4B704F9FB12617FF395EC5505C6428823293CC144BF956|voice
+modules/single player/audio/vo/ru-ru/vo/lite_camp_emiss_dwarf.fev|3475|C9C024D91DE5D73A53BC8A968C2F6B9CA9B461E9DD11A8954F1D41BF689BEB1F|voice
+modules/single player/audio/vo/ru-ru/vo/lite_camp_emiss_dwarf.fsb|282752|91E1120671F2A57F0CC692AA35D4285CAD914DA0BB1AD45608BC908C8B0BCF1E|voice
+modules/single player/audio/vo/ru-ru/vo/lite_camp_emiss_eamon.fev|3475|AA77DB30FA03E88EFD15C32F0DD5EC6047032F7DF987E686ECBBA8EBE88D203F|voice
+modules/single player/audio/vo/ru-ru/vo/lite_camp_emiss_eamon.fsb|331008|FFC9CE5D6E787C2AC0D855810E5F6CA2EAEDF17062E3B7634B8A7343531BF723|voice
+modules/single player/audio/vo/ru-ru/vo/lite_camp_emiss_tranq.fev|3543|8542B83638F84DFE0513634BFBD04EB151104CBF545E3DBB85A89E06636B8512|voice
+modules/single player/audio/vo/ru-ru/vo/lite_camp_emiss_tranq.fsb|276448|66143BB536889078D12D1347E223B0690E1930CCC1E58F8EB1EC5127BA1F9BD4|voice
+modules/single player/audio/vo/ru-ru/vo/lite_camp_emiss_were.fev|3345|6B9F600274E4F795DCB3B0309057D5BDFA76B28EF5BCE78DFDAB559B533E319A|voice
+modules/single player/audio/vo/ru-ru/vo/lite_camp_emiss_were.fsb|184928|45E90EFF307B6DD38A08AC953EAEE0CED83DB70A003454ACA62965FE227CCEE8|voice
+modules/single player/audio/vo/ru-ru/vo/lite_chant_names_hunt.fev|2880|F4B5296D4A66C874F40D370DFB65D247B2774D5ED431F4F721ED193EC6D37D70|voice
+modules/single player/audio/vo/ru-ru/vo/lite_chant_names_hunt.fsb|54496|DD5BF9CC16D2DDE5AA4295A18A5E02926B85E0EF8404E347FCFC98FC621C1DD6|voice
+modules/single player/audio/vo/ru-ru/vo/lite_chant_target_revenge.fev|2896|289DE2BFB206ACA9796D56493534C1766C878FECF2EFE2A0824D7B6031ADB481|voice
+modules/single player/audio/vo/ru-ru/vo/lite_chant_target_revenge.fsb|91936|9D484D58843C87286CC4FC3BC4469FEA0A518DF540A4E2ABC6E31A0B8928B5DF|voice
+modules/single player/audio/vo/ru-ru/vo/lite_chant_tract_seeker.fev|3168|4ED97ACB72B7A24D5EA39B1988BC8F0805A5D29671ED709B08629ACBD853F3AD|voice
+modules/single player/audio/vo/ru-ru/vo/lite_chant_tract_seeker.fsb|72128|D263209106004CF50C15E0DD5D45F0F0842C1406B8FD8F2619DB6C1E23A64AB7|voice
+modules/single player/audio/vo/ru-ru/vo/lite_conscripts_patter.fev|3022|E0A9079617808A041727DF4627BB95B7FCF69B43FA44C432AEBDFF46C88DACC6|voice
+modules/single player/audio/vo/ru-ru/vo/lite_conscripts_patter.fsb|83712|D2348E92C9E2F517B55F8B073C7D06D9AAB3A4D924681ED93358F6558F75CBFA|voice
+modules/single player/audio/vo/ru-ru/vo/lite_conscripts_varel.fev|3016|479F8A855155CCDAF3F41E58CB352DF5DAF9076D42EE536C38E0D74EC2A98520|voice
+modules/single player/audio/vo/ru-ru/vo/lite_conscripts_varel.fsb|46240|8229E751722FE7E7833A6A829E331E52800653028C1A0C721DF11813D08CAC62|voice
+modules/single player/audio/vo/ru-ru/vo/lite_conscript_dernal.fev|3016|35DE1E099D117FAA239DEDB1AEB7BF26FB4DFC8C5C40546EA19AEBF495C13324|voice
+modules/single player/audio/vo/ru-ru/vo/lite_conscript_dernal.fsb|76736|361B6C2C0E8EA08862B8662B86E7B4437C60A771CBEE7CEBEB8FC5B8CD46BAB7|voice
+modules/single player/audio/vo/ru-ru/vo/lite_den_ransack.fev|3553|1CE488AA95582F0A25856CF870693E3368ECD62FFBB32222257A8D7C49415639|voice
+modules/single player/audio/vo/ru-ru/vo/lite_den_ransack.fsb|287264|959778BB2EECFBE794F7B2D6D419018D81E3D522B12C8595E3A4C83EAC582F10|voice
+modules/single player/audio/vo/ru-ru/vo/lite_den_suffer.fev|3521|3F30CAB8EFB0035FC0785A6A69D6DB419C8A784878CFFE9D3194ADF85B50A106|voice
+modules/single player/audio/vo/ru-ru/vo/lite_den_suffer.fsb|278656|CF561BFF1B4D6B6CD14CA11FF0FBC335390DE407F2029A9CC715B18481707ECB|voice
+modules/single player/audio/vo/ru-ru/vo/lite_den_thugs.fev|2852|06CC10DCFE61F580BF1182BDAC8C1B34154709653FE3E70D0669B1860DB812C1|voice
+modules/single player/audio/vo/ru-ru/vo/lite_den_thugs.fsb|23040|AC351F5412FB44E88799116DB28F9059295BBB3096C4DCCB1F7EA3EACCD105DE|voice
+modules/single player/audio/vo/ru-ru/vo/lite_fbm_gabon.fev|3262|AE876D96BC918A2C16FF54EEE03C0F11FC1BB1B62C35133CE4E50FF8CAF59F46|voice
+modules/single player/audio/vo/ru-ru/vo/lite_fbm_gabon.fsb|165952|C1EFFC75B985FBF373AA27D81B0FED425D3CC24FE3023229FE7A2269B26A1329|voice
+modules/single player/audio/vo/ru-ru/vo/lite_fbm_jareb.fev|3201|83FFBB2A956F20217AA9BC113FA8073232A52F744657B3E66C3E24B344383302|voice
+modules/single player/audio/vo/ru-ru/vo/lite_fbm_jareb.fsb|174048|0A7D8CBA91DFB7F2DD70F1615A58E938784AF9B708499D32605EEB3327E89262|voice
+modules/single player/audio/vo/ru-ru/vo/lite_fite_blackstone.fev|3730|5643E6AE4EBB8CC0C88F3D6F829D3B5C1E07F8B1F5DE5FA91F380E23563D3A13|voice
+modules/single player/audio/vo/ru-ru/vo/lite_fite_blackstone.fsb|453024|955A7A351224A35E765BA18022D8FBFA1E2985A989254A9A30EFF7FEC371896F|voice
+modules/single player/audio/vo/ru-ru/vo/lite_fite_couriers.fev|3371|8F9F118CFC36C8D5CD0E657CD1BA1A391BDD3E9AA0EA3C6E577546BC89BC2E89|voice
+modules/single player/audio/vo/ru-ru/vo/lite_fite_couriers.fsb|104192|F33838A4D0DC814D82199BC0EB3DDDC221CCF35455D0745265A2963C1352CF16|voice
+modules/single player/audio/vo/ru-ru/vo/lite_fite_deserters.fev|3664|98DFABC73F14818020A370B6AABC4EB8EF66C891FC8AE1015F2B02CD37B8DCE8|voice
+modules/single player/audio/vo/ru-ru/vo/lite_fite_deserters.fsb|220192|BAA4226DE7AF462BB4313F69A6BCD64293073E2E8D4924F1C22BCB721BEA479D|voice
+modules/single player/audio/vo/ru-ru/vo/lite_fite_deserters2.fev|3680|961F9B34934E46C98343008F1A4EBA1F2BEB7C517E44C8E6FCBA6B75EE4EA64C|voice
+modules/single player/audio/vo/ru-ru/vo/lite_fite_deserters2.fsb|221568|1C6FF5EFC4FE467DA53A20792FD8EEA0451EA26C930E0E28E433A6736C826819|voice
+modules/single player/audio/vo/ru-ru/vo/lite_fite_deserters3.fev|3680|2F3A57D647CAAC81A88F3AF72E3161900BA6B076B2EB323741E2B4F99B6B434F|voice
+modules/single player/audio/vo/ru-ru/vo/lite_fite_deserters3.fsb|215104|46CBDD060F1491092C71A2616AD4C4482924DE26772D4F83CA35E82D6C6C157B|voice
+modules/single player/audio/vo/ru-ru/vo/lite_fite_quality.fev|3743|802A9ED869CD09E93DC015E03C517F315C0D39B011552C2ED0BF9C35C0618815|voice
+modules/single player/audio/vo/ru-ru/vo/lite_fite_quality.fsb|309408|92456BD4170C3AF38856B52FAB042498E473818E35A9A900914AF5BAEA9A196D|voice
+modules/single player/audio/vo/ru-ru/vo/lite_fite_raelnor.fev|3760|5D787BB77C58F0A5E4755917DB286C02AA5A9232E097B8417DF9EAA6CF4EBBFC|voice
+modules/single player/audio/vo/ru-ru/vo/lite_fite_raelnor.fsb|566144|EB0AB11B25A56EB2B1B17D4383A2B80B4BF7AE1F323B2507DA6AEA1BA56D44ED|voice
+modules/single player/audio/vo/ru-ru/vo/lite_fite_taoran.fev|3931|19BB00B7B65AA3178ACD5A7EF1D953D387C7749D18E92129E4DB5734A9AB14BE|voice
+modules/single player/audio/vo/ru-ru/vo/lite_fite_taoran.fsb|498528|1766ABA3A6AC6C026833C74DD60A21B515B2673222A9A1217B08EAF0C4FF391B|voice
+modules/single player/audio/vo/ru-ru/vo/lite_fite_widows.fev|4103|F779949D9A72FDB6B80F1F721E4DD1389A35DA43C28BF702FDD22C937A763594|voice
+modules/single player/audio/vo/ru-ru/vo/lite_fite_widows.fsb|405216|1F4CF8F305106E307EDA5432A72C231AB096B7ED577DC848B7B5F959FBF12C3B|voice
+modules/single player/audio/vo/ru-ru/vo/lite_kor_gazarath.fev|4623|D9518B9857A44B0FD54B7C626C719EBB5DE0717519FA89173217B5DD8C5BD213|voice
+modules/single player/audio/vo/ru-ru/vo/lite_kor_gazarath.fsb|36736|457253A00EB44FA7C9E1F042CB5D764D5D2C293178F512E5BA2840FE1EA76BAF|voice
+modules/single player/audio/vo/ru-ru/vo/lite_landry_propagandist.fev|3673|47501ACDB7BE630F0B50A27753289A6014815F627E26EBFEA28CC24390FAF4BF|voice
+modules/single player/audio/vo/ru-ru/vo/lite_landry_propagandist.fsb|379008|90601DDF902920D19471E6C6E3C004F3044B966D44DAAB3445E8B1580B392E66|voice
+modules/single player/audio/vo/ru-ru/vo/lite_landry_react_1.fev|2938|9A5D2A4E7E33BBF76ED3AF0A6577CC083E18654E21387FD8B91AE661D64CFBF1|voice
+modules/single player/audio/vo/ru-ru/vo/lite_landry_react_1.fsb|65568|0BFD7A32EF698559B38DCFFCB31C8D9B33978DE2B779C757309BA7144EFF0BE4|voice
+modules/single player/audio/vo/ru-ru/vo/lite_landry_react_2.fev|2872|A507825A8D4154D5854F0EA4B9114B636DBCCCF8A9F8C77889D9E219F7ED9170|voice
+modules/single player/audio/vo/ru-ru/vo/lite_landry_react_2.fsb|52064|B933EF6CB4E89F3BF8CC608643957C79F7A0FFF04A5C7C2773B4B2C89EAD768E|voice
+modules/single player/audio/vo/ru-ru/vo/lite_mage_adventurers.fev|3679|52C5CEFEB6A4A37C6C73DCD46DF1C98B6323ED669A09B4768822DFEFFB399122|voice
+modules/single player/audio/vo/ru-ru/vo/lite_mage_adventurers.fsb|247040|25BDA697DD2DF62D6CA16B64C50B058A081989057C6A153102CAE5DF3D48B40C|voice
+modules/single player/audio/vo/ru-ru/vo/lite_mage_collective.fev|3797|8604E3ED46E05F921EC6080A843D94B91AD7CBC34E1390E31675E53884BA89D9|voice
+modules/single player/audio/vo/ru-ru/vo/lite_mage_collective.fsb|418592|A91766FE7CB6E3569A470ABFA2C1CDFB3DC5A95498977CF68F1B0A0FACE77EDB|voice
+modules/single player/audio/vo/ru-ru/vo/lite_mage_harrith.fev|3312|2630747ABA187C5E7C4E9047D9FB3BA627D1B679475CA525E1988943DF3B29F5|voice
+modules/single player/audio/vo/ru-ru/vo/lite_mage_harrith.fsb|166208|B6E1023CEB2845087E6CA3DD687EC3A72095C90DBD852AFEE24D553663DAE4FC|voice
+modules/single player/audio/vo/ru-ru/vo/lite_mage_killer.fev|3112|52DF4B679BA26AD13ADEC54D26083518FFD7A804942D5978451DA3D97ACD82A0|voice
+modules/single player/audio/vo/ru-ru/vo/lite_mage_killer.fsb|75008|2D77B0A6EC8E18C6DBFBF2CB6AB2A10453B1439FD2E69188276F7F334E468782|voice
+modules/single player/audio/vo/ru-ru/vo/lite_mage_tavish.fev|3742|B2419BD8962F71148ED412A15EB862663B6C33CA8EDFFD729B846C35BA3D6BD7|voice
+modules/single player/audio/vo/ru-ru/vo/lite_mage_tavish.fsb|354304|01562FC86852C70C4E42A1829B69101377B97639A1E09612D637021D39F23419|voice
+modules/single player/audio/vo/ru-ru/vo/lite_mage_termination1.fev|3643|42CA9FB5231E9AF2435F3A52C18FCBA473CAD972B90796BD8AAAC12966878AAC|voice
+modules/single player/audio/vo/ru-ru/vo/lite_mage_termination1.fsb|148384|93A65F928FC0358B255DD766D3847A30A520AC8A52744CFBE0696932D6E4B9A9|voice
+modules/single player/audio/vo/ru-ru/vo/lite_multi_demon_assembly.fev|11556|80426FFCF825FDEFC48BF9DBA8A42129E1410967F03403203E9A10CF4483A443|voice
+modules/single player/audio/vo/ru-ru/vo/lite_multi_demon_assembly.fsb|305504|4AE443BC0D7F0DE11CDD67ED460C6AA2BB074A29D16293EA16DFDEE42D21B22D|voice
+modules/single player/audio/vo/ru-ru/vo/lite_multi_gax_advent.fev|3271|644492BC83BB7E85D0AA42B5E30089C1BD63E7F6A261F66243DA2A80403941E4|voice
+modules/single player/audio/vo/ru-ru/vo/lite_multi_gax_advent.fsb|193472|4E8537447D2AEE13F2CAAE6E7D690BEBCAEFF324906B44A03DEA33423854D8A8|voice
+modules/single player/audio/vo/ru-ru/vo/lite_multi_gax_gax.fev|3193|C86C0C74FDC7EFCD3AC346C13B964027A39723260B0BAFACF91D13F26E6D4DE1|voice
+modules/single player/audio/vo/ru-ru/vo/lite_multi_gax_gax.fsb|274720|AE1C060633C182214C27D48038CF5D8271A1EB3ABDA10E8A2038E0C0C8D48944|voice
+modules/single player/audio/vo/ru-ru/vo/lite_multi_tunnelers.fev|2943|746A6205714C321331F3D82FCF97A199EA95FB293E40461320348B51E831D074|voice
+modules/single player/audio/vo/ru-ru/vo/lite_multi_tunnelers.fsb|44224|7707412AB4F60663460EE6B0D5233D5C6B4BAFB9AACBF47F5C2A7360AEB98380|voice
+modules/single player/audio/vo/ru-ru/vo/lite_orz_harrow_guard.fev|2880|3ED3E9AB323B854907E4CE60EF5D3F52796B440EF433871B86B4266CD24A637B|voice
+modules/single player/audio/vo/ru-ru/vo/lite_orz_harrow_guard.fsb|80160|D4D916EC9B6186C95838121ABB28C9610BD6D87486B0E3CF21E3406F93A6F703|voice
+modules/single player/audio/vo/ru-ru/vo/lite_ost_cailan_corpse.fev|3902|4CCAA83BE8AD31B07BBADD8A6DE980B110EAE1D040EAC93314775EEE13DC3D5A|voice
+modules/single player/audio/vo/ru-ru/vo/lite_ost_cailan_corpse.fsb|528800|63E699FFD7AD6E4947B7E2EE4EE16246DDC36AEF41FC89D0F8ABDA168F000878|voice
+modules/single player/audio/vo/ru-ru/vo/lite_ost_entry.fev|3218|F251EBE383C3EF656028845BE3B1059B41061ED5EE8C76FF418BC35E11BB5C8D|voice
+modules/single player/audio/vo/ru-ru/vo/lite_ost_entry.fsb|217472|F6A19869C838E9ACFA70E765279F714A5220A30A51C57D2CC936A926977B73C1|voice
+modules/single player/audio/vo/ru-ru/vo/lite_ost_survivor.fev|3935|E6776C8B1B5667DA87D9BBD376D61F6C30C87628BF5776104DEBE4EF02377F79|voice
+modules/single player/audio/vo/ru-ru/vo/lite_ost_survivor.fsb|662432|12D798DF388A38E40261E333F47082D992D379D9F12E86BA21C90F52093DE1F0|voice
+modules/single player/audio/vo/ru-ru/vo/lite_ost_sword.fev|3218|9B77BE503D53FD8209A6740CCC0BCF632B205924770BC96ACD60DD81CE2479F5|voice
+modules/single player/audio/vo/ru-ru/vo/lite_ost_sword.fsb|218208|2CA8E176F5B8F56BE4091CFAC8D417C1636A20C7F94A213A97EA5B47510DBE0E|voice
+modules/single player/audio/vo/ru-ru/vo/lite_red_delli.fev|3689|1036091CCA5310C4EAB8B35FB0DE885D3BA6D6574727B9A7FC6E237E1C77E11C|voice
+modules/single player/audio/vo/ru-ru/vo/lite_red_delli.fsb|314880|C7C34D880A3ACF81AE4BBDD05EC156C45529CAE8D19EDD6B9452C99C9FCCD8F8|voice
+modules/single player/audio/vo/ru-ru/vo/lite_red_jetta.fev|3628|3962C1CC2E7A51E989D7735B1B473077C24FCA235D2AC1F497C7BF2E8FBC51B6|voice
+modules/single player/audio/vo/ru-ru/vo/lite_red_jetta.fsb|370688|D748BF29B08F693F2CE0CC029EB5AA9701C9B51491CEA2313B76F68D5A516ABC|voice
+modules/single player/audio/vo/ru-ru/vo/lite_rogue_alt_k.fev|2797|FA0941D2F638E537E098623B1EB7F580CF2FC4770F0F3500D58D8A46C5E72759|voice
+modules/single player/audio/vo/ru-ru/vo/lite_rogue_alt_k.fsb|34208|0EE44A73954E035FE51B4DDCF818A0BB08174F69BA03D855ED234E3756B22A2B|voice
+modules/single player/audio/vo/ru-ru/vo/lite_rogue_board.fev|3725|0FA9D4376691C57671001CA42EAB65E9A8D79DCA54AC97A976239CC7CD851289|voice
+modules/single player/audio/vo/ru-ru/vo/lite_rogue_board.fsb|469952|7B70B67DFE13652ADAB377F9C063843F4803E79BA9C07D882F2260812E4AADC9|voice
+modules/single player/audio/vo/ru-ru/vo/lite_rogue_board_decide.fev|3028|4B24644F38F45C728C3158EAC049D31FA8DBCC11FAEABFB8028BB113671B5393|voice
+modules/single player/audio/vo/ru-ru/vo/lite_rogue_board_decide.fsb|102176|898546E33AEA7F2C9E8EAEC5942986BB839C4AF364B233D379FC326325360977|voice
+modules/single player/audio/vo/ru-ru/vo/lite_rogue_clean_scared1.fev|2892|F4D691A0C9892C95D1A705544812F1C09766F7D07AE696C38A3B78EC8018AC40|voice
+modules/single player/audio/vo/ru-ru/vo/lite_rogue_clean_scared1.fsb|64320|352257D5A59529D39FE9160A537177A9FEC911ED021C59A3B0F8595B625E8CF6|voice
+modules/single player/audio/vo/ru-ru/vo/lite_rogue_clean_scared2.fev|2892|5BEA202E5CC8F121EAE8A89DEBBD00A07B671486A0814455E27A3EAD034D2F2F|voice
+modules/single player/audio/vo/ru-ru/vo/lite_rogue_clean_scared2.fsb|50400|5254D112DB1EBA9AAD859BF98ACAB5105A9F8E31097D6FD709A781686C326042|voice
+modules/single player/audio/vo/ru-ru/vo/lite_rogue_clean_scared3.fev|2892|0275284E1DD3ED3512AEF03AC0341C6C82440654FF00AA48AEF59177765F55FF|voice
+modules/single player/audio/vo/ru-ru/vo/lite_rogue_clean_scared3.fsb|54240|BC968189E9A70C58E5548F2D0339A7420D17237E321BC11D239403E9E4844D95|voice
+modules/single player/audio/vo/ru-ru/vo/lite_rogue_competition1.fev|2818|691D25D2B18A75E1FF91D306349D42D569DEBC1648CB3391FE7A23D38D92E6E9|voice
+modules/single player/audio/vo/ru-ru/vo/lite_rogue_competition1.fsb|32064|19E156A9EE9198DE44F914007FF3092B8616E5DBA45B9CDFF0AA983F62B7EE42|voice
+modules/single player/audio/vo/ru-ru/vo/lite_rogue_competition2.fev|2888|2650E13ED3A13CE1C3D790220D9194E9D8878AF064E60328D3D3A4DE7BD96552|voice
+modules/single player/audio/vo/ru-ru/vo/lite_rogue_competition2.fsb|73440|A294E204AB6EFFA66482D5DE2FDD9BD97718761D8EB4CD592A8E7E7BA21689A0|voice
+modules/single player/audio/vo/ru-ru/vo/lite_rogue_competition3.fev|2888|C5A4AD14C044C52BBB0421573B664B18993593DC79180C0A5580C12A996F96A5|voice
+modules/single player/audio/vo/ru-ru/vo/lite_rogue_competition3.fsb|80160|BA8506B13D9860E29EAFFFE9E2C80ADBC5647BC51FCCB902848A77942687EB5E|voice
+modules/single player/audio/vo/ru-ru/vo/lite_rogue_false_witness1.fev|2896|6A269D20BCFF04A5E60D9714F768A47F08176B242521E939B57BCB75BDC41403|voice
+modules/single player/audio/vo/ru-ru/vo/lite_rogue_false_witness1.fsb|41760|52A96C07BC72F999D96E678EDB0FCA92F5BC76A163EA59B50F43065C9D1BB628|voice
+modules/single player/audio/vo/ru-ru/vo/lite_rogue_false_witness2.fev|2824|5962FED19D27866B3DAA52B1FCE002237F2E51FFF1101D9BDE30BD2A5D793365|voice
+modules/single player/audio/vo/ru-ru/vo/lite_rogue_false_witness2.fsb|25824|6A98A5F79EC529F95C0F75B6CD3E09715EC98DC980577C7D4632ADCBC0CA6D4A|voice
+modules/single player/audio/vo/ru-ru/vo/lite_rogue_false_witness3.fev|2824|8CED6DEA7CBEA1B14337EA825E32C255A2F1D1890DF743E25BEECA409CBBDA97|voice
+modules/single player/audio/vo/ru-ru/vo/lite_rogue_false_witness3.fsb|29408|AADF63C3B2C9C7A338B4B0799A210A0EDEDA01EF9178D433904A27A7719C58D7|voice
+modules/single player/audio/vo/ru-ru/vo/lite_rogue_terms_revenge.fev|2963|5FC2E11D05D06D53BE6B099489DA2D97B342A3DD0EAB9F22E345738CEE3DDCA6|voice
+modules/single player/audio/vo/ru-ru/vo/lite_rogue_terms_revenge.fsb|88160|7284D0F6B167DFC8726A67976EE211336FD9FF09B724E1D75C9A19ECC10C685B|voice
+modules/single player/audio/vo/ru-ru/vo/lite_summon_foreshadow.fev|2815|30D9C02D7A5764D12C0A1685C672AE54A75BCC174399D3A91528844A5E46C70A|voice
+modules/single player/audio/vo/ru-ru/vo/lite_summon_foreshadow.fsb|19584|D8E600DB8C2D626E6971C814BF9B9253ACA8BAD366E3EA58BF76277AE28BBEC4|voice
+modules/single player/audio/vo/ru-ru/vo/lite_tow_pages_forger.fev|3220|02DEBCCE6D786F31885B6C73A566C44EA9711C4910260F806F1AB41A5BCCF559|voice
+modules/single player/audio/vo/ru-ru/vo/lite_tow_pages_forger.fsb|220256|24A69B9FA18A898217C5B4367682572885D87D2C40BDA86E91CF23BA1A069A4F|voice
+modules/single player/audio/vo/ru-ru/vo/loghain_main.fev|24539|BF2DBB34CBAA2C606D9716F924799E699F08B6BA72A6B240567E1B58BF5B7E68|voice
+modules/single player/audio/vo/ru-ru/vo/loghain_main.fsb|12138176|7E352CD3C37799554BD42599BFB6922673D7F2C3868F69F5FDCF7C02B16E1146|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_angry.fev|3866|FFC68F7D3334F9BBE9A72F23888E0E8D4D7D19D3CD8BC583AB106E77D8271862|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_angry.fsb|600416|5389DABD475B04E3FA3BA3F87A638FB52406C8D9ECD7F742A672B19F066BB81C|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_audience.fev|3334|6941998D775BBCF9162A4D68B5D8B8C185402C9E1132D173F3BB94BA193D8157|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_audience.fsb|179008|4BD601986A98A294C61C92FC777FE89DB7BCFA4E711E93BEE3E49AC3B517EFF9|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_bandit.fev|3076|4AF50D275FB8C042CFDD59261D591B9A98E548B1317D41D5EC68A13D7AB604A2|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_bandit.fsb|137856|AFA23A8C07682D7727DE14B87E65D50E90ED6BE6671285FF349F4BD63651BDBE|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_bandit_leader.fev|11135|B47E9A85A8AB7E2C3CA4A9CDB5B1B4BFD77E281E3B6A25BA1A152D706C6150D4|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_bandit_leader.fsb|3241856|67469C3663D88439AB47104D35EDD6AFDA6BB6315C3F09F1F65B919566035499|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_chasind2.fev|3152|9445EC28A3F0F8659F52E292360BA10076430E7973B17DB0C5968BA4FF2D62B7|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_chasind2.fsb|131200|71A91E00F3983E88FF2DE73E7D712C5259C252657B5715F5C9E8695BE50AC096|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_chasindf.fev|3032|208A2AF09351F019C3EA035372155B71DE7AF44C9E54D521E9599B44D687F0D0|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_chasindf.fsb|93376|45BB457415E8FC01736E1E8C89D02C4ACFD1476DD596B693E172345612652587|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_chasindm.fev|2980|2E592247878032D54BB65920CF0E74E1B6B36227C4DE7C8DD5E0BE7F9C266A9A|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_chasindm.fsb|138656|98080C1D92B9A3CA76E1E6E1AFC5891D78D5F88E6CFC217D3137E29D8ADD280A|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_child.fev|3068|678792F1348885A60211EFE73A362ACE8D74963B8C62DC33A0065215E81C0A05|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_child.fsb|76672|012EDEC014E8A2ECFF6006AB4DE5D1E1DEAD0A0E66672DAEA56E35E914839812|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_child_f.fev|3096|E1FEA6CF2BF8E91D0671A343CB6A9F7FE194261F765CE929076BD75F7E738563|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_child_f.fsb|78144|ACFBE702A8A132B5ABFEFF2C1EC8983B1C4D2D4FAFE32A6FFF8EECB255BB3B4B|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_doomlisten1.fev|2868|6E3C79BD1870C33707BB67F05B6B92078899F14B1384E26915C9E55BF134A0FC|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_doomlisten1.fsb|27584|E96FD0412F972025D7A38CEF0DAAD8F62452D85B5B2602153CAEE0F5D14B943C|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_doomlisten2.fev|2868|939ECCEA8ECE87176E3390F96060C38AA5FDED9437AF0F427A49926B077AF765|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_doomlisten2.fsb|34080|52013E1C924D222130907764CE7DCC8A234D6E3F781E6B23FC923EE089098A83|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_doomsayer.fev|4627|737B84109B620E33B5E09F036E8684938E4BE2538B103DC82D6D1C8F71B1A5A7|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_doomsayer.fsb|1091328|5C2ECB691B44DA3B62701CBB17CE046462E15CF4FB8380CFDB71FAE1E151F923|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_doomshouts.fev|2922|1EC4AE135AE47EB735051831AEF6133DDDCAE015DDA343BB915D0579BA804D66|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_doomshouts.fsb|96320|25BA744F581FF92B6A0D1CFF64C91B7F59B340923404AF26E50F69D7CACCE8EC|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_dwarfmerch.fev|7624|885D8FC4266695FFA68A64AA65452ECBB69CF3FF48BC0A845F2D5B7EC3E72D48|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_dwarfmerch.fsb|2093120|7EAD45265748FFC495F2FAAF372221C2B170348FB468C699ABD7158FEE5DAA05|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_farmer2.fev|2789|BB615DD16C5ED148BAA9F021A5E2115407EA33C7D03BA1547C484F42168E44E6|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_farmer2.fsb|15744|FD18E2C3F527BB17BE865B5B9D2076AA38523B41FD6CACD296DBAFBA4EE04170|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_farmer_unique.fev|5218|3623C3A059FA831D4BC134CE5CE0C13368BE77D6CC1323138A537CFE2E1E42AD|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_farmer_unique.fsb|1297216|FACE1270A2D43F507036CD434B3DE2E7483A6439EF688DD5D852F3ADE5853B30|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_orphan.fev|4874|8D43FF02E96C3F6B11435F94015A20A221736FF3951BC36DE4AA3367C1748FF8|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_orphan.fsb|946080|529C59D33063DBCF2EA82C71284FBEB70EDE681341E6856340BCC9457CDF8081|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_orphan2.fev|2907|FC5DB9AFE68E188C6C0EE5B3FC82D9659442C32F5B7BB010C51D24EBF8009E82|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_orphan2.fsb|47104|8612794C7D701BA89A2FCE50AFB6FF133F1614928529AA3991FD8C877C1C6D81|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_priestf.fev|3497|DB9BD14ADF08299DA40C028BCDD53F9AA930F3128515B588E0A789162F7A46A7|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_priestf.fsb|487456|D77E23714C20F4A5FDDBEE365C6954056980527F13B526C1F9F8E150D97A5E04|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_refugeef.fev|3632|90587AFFABC7E21966F201E64925B8406E546F7C1A6A3FB54400A4455895864B|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_refugeef.fsb|417056|BE5C236C2972D4773C89DE16567AD4ECE02D9E543900E07E5D38DB921A92B079|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_refugeef_2.fev|3696|0CB1E3F5FBFC81326292D3AD99081ED18A31040A0F7016F2C5B8BE709F7850CE|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_refugeef_2.fsb|376512|C590816C2D89BD66A9C554D60A5398BF01B0DC7BD6D729F20606B6481CFCCBE4|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_refugeef_3.fev|3696|D31E4D202912CB0DAEB142860614800A7BA31D5C539A1644B9DAFB83F89F6E3A|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_refugeef_3.fsb|387296|BCF285069B2E127F3B61C1B4944D15D56792D51C218C3576DBD4B53416F7297E|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_refugeem.fev|3632|0D4E94042844C1471498FF60739AB7E16469EB3538A9E3EB76A96405AD3A8888|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_refugeem.fsb|437472|60FCFA0247B88FE16D9405397E2313F2D5FF7E77CC3476DBC0AED6F0567E69AF|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_refugeem_2.fev|3696|AF0B068CD620173DE456EA66E5203251B548B235FF72CE561BE9CF512E29B357|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_refugeem_2.fsb|378688|F4B178E20A0E0241820AA02813722F42E191CFE42455A4A09E78DA9E14DC17B1|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_robbed1.fev|4209|6BD46D9E3437D6090CB74B3E4C0728EFEDDCA973F007200CFB3EE4E187AD1FE2|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_robbed1.fsb|613536|8DF75C26C3E220D9DAFB38F79A15669DF72153EE1D6FAE40008179E2DF93CC33|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_templar.fev|3735|B0178C9E9B201DC509AE2E5A19D0D64C9A62BD132C98C058F24D5B6D6DAD99DB|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_templar.fsb|434720|6DF8DE031215153CD4732A9C78C575A54FB3333F4A4B235F9DFD319494CCBDE0|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_templar2.fev|3032|A6D869BDDA6F5744AA347CE7F6CABA7CFB32E1AF77CBC182E53EC57AEB4931F1|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_templar2.fsb|123840|6B9122F9895EDFF41821AE041D970F3093EDB19A76DCC5C2290730D6E584B7F2|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_warning.fev|3663|B9E2A72EC70EABA8D83BA6439F50DE640566CF13D5B8085BAA0157BEE4C4068A|voice
+modules/single player/audio/vo/ru-ru/vo/lot100_warning.fsb|376544|FF3FF475803472DB42368BD34BAA62B92CDFBC264D523B518C0505FD942CA0B2|voice
+modules/single player/audio/vo/ru-ru/vo/lot101lt_allison.fev|4481|30E89A3F76992E008A11FCB85CC4141F02017AD5A76A2B2D38BDE0DA83585753|voice
+modules/single player/audio/vo/ru-ru/vo/lot101lt_allison.fsb|650304|6A2732CED45197FA9492A981CBE4C7F49EC5FE3F7F7D07F728A2BD301D2ADCED|voice
+modules/single player/audio/vo/ru-ru/vo/lot101lt_amb_miner.fev|2933|903EA5F595F52732C7AAF1E7F7EA9BF41C707CE6A52A181F8AB5BC769CF827BE|voice
+modules/single player/audio/vo/ru-ru/vo/lot101lt_amb_miner.fsb|68480|80C2BCA7516340279F4CCC26D8AABB0E5BFDC5B553D25C9485F9418A80502D66|voice
+modules/single player/audio/vo/ru-ru/vo/lot101lt_barlin.fev|5026|6F4D07E7DD691448DD6609EBC1C620C09059DD86534BCB06609754C54D63D3D0|voice
+modules/single player/audio/vo/ru-ru/vo/lot101lt_barlin.fsb|932352|F3EA73D4296963E69A9EAA76C4DBBD18F2745CDDDF0E0A859B44A02D60CF1DEB|voice
+modules/single player/audio/vo/ru-ru/vo/lot101lt_chanter_devons.fev|4691|35D0232FDA427F807CAD7EBEF8A98209C440D7A7C3A3B47AF43F3468FC40726B|voice
+modules/single player/audio/vo/ru-ru/vo/lot101lt_chanter_devons.fsb|1016032|FD5AECEB1B5DF26328329906C112033E8D63F3112DFA3E8777F3280515D17CAF|voice
+modules/single player/audio/vo/ru-ru/vo/lot101lt_chant_kid.fev|2933|D939BC3ACDAA5C34EBAD92442B71793A60DEFD5E587DC75DCA94167917EC615C|voice
+modules/single player/audio/vo/ru-ru/vo/lot101lt_chant_kid.fsb|25760|A4C91BA614EFDDE4B99012493147ACF20F5561BB74AE054657851E80ED6FE883|voice
+modules/single player/audio/vo/ru-ru/vo/lot101lt_miriam.fev|4761|2E44DD7DE4AF52BC3F8AE6D1FFE69C07E6733B326720C32B8D0FA435EBDDEBA5|voice
+modules/single player/audio/vo/ru-ru/vo/lot101lt_miriam.fsb|937344|706D1F181217ED1A823D90E18AC262894D216976FD6919546E57389980BDD5BD|voice
+modules/single player/audio/vo/ru-ru/vo/lot102lt_refugee_attack.fev|3028|D548A118B2525AAFAA06D78658303147179FC109A0115DD817BD7AA76C0155AF|voice
+modules/single player/audio/vo/ru-ru/vo/lot102lt_refugee_attack.fsb|58496|C375AB518D77A2818849D3888923DFAE0CD5ABA1D6976538B6FFBA95A207C26D|voice
+modules/single player/audio/vo/ru-ru/vo/lot110_bryant.fev|8641|A86EB831679AB632D7DF06AC94A2E21962AB4B8FE90FC23E537B6A966F7DCBF6|voice
+modules/single player/audio/vo/ru-ru/vo/lot110_bryant.fsb|2455392|54B6B0C1E81B969D42F9031DBBC95CDD65241CE5C0B2BC73374F7D8ABC88EF55|voice
+modules/single player/audio/vo/ru-ru/vo/lot110_farmer.fev|3482|57253B4B7283F4F3101C1B823BB1AC7482BF4BFE14405E77865AC85CCC232FAF|voice
+modules/single player/audio/vo/ru-ru/vo/lot110_farmer.fsb|342240|4D7B839E773EC4465135AB26E26C96978C83C79F32FAEBD6337BF1E1A83B7C89|voice
+modules/single player/audio/vo/ru-ru/vo/lot110_grand_cleric.fev|11488|7770FA4FF4A0D5B81E6913716C0AE8B386E85A26DB503B7AE011A6CC8ECBF1EF|voice
+modules/single player/audio/vo/ru-ru/vo/lot110_grand_cleric.fsb|3777216|3A6C45274EFFE57346007AD34499B7FD6709F3BA90B727E4667AA6DEF995BA09|voice
+modules/single player/audio/vo/ru-ru/vo/lot110_nun.fev|2777|9B2FEADCEC54A62BDEE87F5F0AF3CF2698CA6F93BAA3CD4FB29AFEC6A1DF3709|voice
+modules/single player/audio/vo/ru-ru/vo/lot110_nun.fsb|27488|F2A5590A122393653D15A72695794370EBC068CFA4AE2045F1C7C98AA3584B1D|voice
+modules/single player/audio/vo/ru-ru/vo/lot110_priest.fev|3834|44D7BDC452D70B468C6E2BC7A8E25EF5E18F00FB850E5BCF3613901602DF0FAA|voice
+modules/single player/audio/vo/ru-ru/vo/lot110_priest.fsb|686176|A15060C6ECE88DD489F08FFAEC54822ECEAB612C71D65BE98128E78A4A7F4BA7|voice
+modules/single player/audio/vo/ru-ru/vo/lot110_priest_brazier.fev|3734|A7676C7770F3E2FF5092082C198AB94506DE2EFDF9B70B1CB3CCCCF6C905C15B|voice
+modules/single player/audio/vo/ru-ru/vo/lot110_priest_brazier.fsb|479456|232FB9E2A671E9CFA9941BC86A4AA901A188D320DDD774B98D5666136B0F35BB|voice
+modules/single player/audio/vo/ru-ru/vo/lot110_priest_chanter.fev|3148|1BCFEDC6D320FE750A9170331EC6DB5D37BCC59B747179E458B1442E25218188|voice
+modules/single player/audio/vo/ru-ru/vo/lot110_priest_chanter.fsb|327488|3BCAE952584AE7EC70B7383C26450E96CFC5976513B9FD63616D4D301EA58A39|voice
+modules/single player/audio/vo/ru-ru/vo/lot110_ser_donall.fev|7116|B67CF8A1E156BE3F3608E8417C91DFB1DC50BA64A045A54D0E0A71D20E849943|voice
+modules/single player/audio/vo/ru-ru/vo/lot110_ser_donall.fsb|1968864|4F3BC73489D9EB9482EE9D97E7CB28365E3B50D9C2EF4D7EA754A334221348EE|voice
+modules/single player/audio/vo/ru-ru/vo/lot110_templar.fev|3844|19B90CDAFFC1728D8AFC41EA7D1A548FBE427C99EDFE78B60307A4069128C62D|voice
+modules/single player/audio/vo/ru-ru/vo/lot110_templar.fsb|477856|EB2A804C5A6A8505658DF9EEFA68D5FF06A8FB944C4E3CE44299968622E6D1BA|voice
+modules/single player/audio/vo/ru-ru/vo/lot120_bard_f.fev|2786|0EAEFCBFFD59C072CDD0415F3CB1A66BDB1BB747648B760959203111722110CC|voice
+modules/single player/audio/vo/ru-ru/vo/lot120_bard_f.fsb|16704|158FD26572976B85BA89FEE56CA4D8D63FEF34E4D248CF8DF2EA7315DB288408|voice
+modules/single player/audio/vo/ru-ru/vo/lot120_bard_m.fev|2902|F6F3FFF12D3DFAEE1F915E5343061A9A99B7DBBE0E29EE5A5AD5C830E9EF5688|voice
+modules/single player/audio/vo/ru-ru/vo/lot120_bard_m.fsb|88384|ED12E11A7B8E3EC8F0FA4B9E9321A39576B87D0BD11F69116944E1B8CB92B20E|voice
+modules/single player/audio/vo/ru-ru/vo/lot120_commander.fev|4698|D5284EF86A7A855A37068C9683F216717BFD487A92C8111113CA8A70735B4E1B|voice
+modules/single player/audio/vo/ru-ru/vo/lot120_commander.fsb|828512|F2CC19296B031D340F6E82A7EB73E2E8824404A2B74F68E159AB6BEF95A5FA2F|voice
+modules/single player/audio/vo/ru-ru/vo/lot120_cook.fev|3060|83300490272D55B6B130DDF717EBC24D4AAF7E87D11D1F860D5D760222310806|voice
+modules/single player/audio/vo/ru-ru/vo/lot120_cook.fsb|119872|0326B6A9998A99676E04A5504E78D6C9B65BE77C6193925AB96DF79E0BC6972F|voice
+modules/single player/audio/vo/ru-ru/vo/lot120_customer.fev|3392|40C44E87D53FBEB9F5B6F2C0643B35E36AAEAF9B92523D5F29F778C9DCED5827|voice
+modules/single player/audio/vo/ru-ru/vo/lot120_customer.fsb|284480|B76191DCF81F5C8BF0E09CBC3156598859FD5266C69D4F9363D176A389FE43E6|voice
+modules/single player/audio/vo/ru-ru/vo/lot120_merchant.fev|3272|5A75F5059CBD9D8C00152D69F4F1F668E72F4614D2809FE6216EE89111C9301E|voice
+modules/single player/audio/vo/ru-ru/vo/lot120_merchant.fsb|174112|A7E649C9248349F45A3212C93237857192FBB778A2A2CA4E0AD176ED4F154BBD|voice
+modules/single player/audio/vo/ru-ru/vo/lot120_older_customer.fev|3492|AF42E75107DE8483C6B03C2B021FC40B8A4F235366B890371795BB3F9A1D0882|voice
+modules/single player/audio/vo/ru-ru/vo/lot120_older_customer.fsb|215360|401DEC2F9D22B22B329975E040CA938C986A7EB50128B16EEB1B737BB39144A8|voice
+modules/single player/audio/vo/ru-ru/vo/lot120_priest_f.fev|3212|AC7DC9D4A06191C394C9ED4CEDE994173F16C65271C3CEF5F2A80AD9E1C727F8|voice
+modules/single player/audio/vo/ru-ru/vo/lot120_priest_f.fsb|191584|6F35B874F68A5846C20924271E8E69287C3F8825B9465990FFECBDBA8B993591|voice
+modules/single player/audio/vo/ru-ru/vo/lot120_priest_m.fev|3166|DC085F52F66F5CEBDE423A702ABEF452C124A0A1CA2932407780601821B1A99F|voice
+modules/single player/audio/vo/ru-ru/vo/lot120_priest_m.fsb|204384|B012A59D8BB99528AE0297114AE4CEC0F604482D1481D35D8B87D2A2EF4A6151|voice
+modules/single player/audio/vo/ru-ru/vo/lot120_refugeef.fev|3032|8FDE53788C800CD7A807F5987DA104A3B80F4D6BE4640CDF33B1083EB8D0FE4C|voice
+modules/single player/audio/vo/ru-ru/vo/lot120_refugeef.fsb|117632|D0E7CD083970ED6A3492C6E9AEB396F0DA08E702528FCF1A8C8A8171F40E9F87|voice
+modules/single player/audio/vo/ru-ru/vo/lot120_refugeem.fev|3032|80DF21CEF4D33C01BEA8126FE36C3E73F424DE55D8CBB185C02BD45EE13012B0|voice
+modules/single player/audio/vo/ru-ru/vo/lot120_refugeem.fsb|112064|D3A597CB7E8A3F28B4442719B26DBD28985D551B6F5389D46ED228585C17823E|voice
+modules/single player/audio/vo/ru-ru/vo/main_gossip_man.fev|15566|4CAAD02EEFA5D23F030C0E6FD288BE7AAB7504735FFC5E7397433B4C15F93DBE|voice
+modules/single player/audio/vo/ru-ru/vo/main_gossip_man.fsb|5482944|F471BB471D96722A597856A115B7B1DCB156C0B75939E58FF9D1742B5D2CBD24|voice
+modules/single player/audio/vo/ru-ru/vo/main_rumour_man.fev|23208|F132532B0C9E4274A56CDA141AE5DDFD1F9D1155E094B345E5ACD874A01C0C50|voice
+modules/single player/audio/vo/ru-ru/vo/main_rumour_man.fsb|12688288|5D3865376025C25D763A1AFD215E9D94B2BF44FBDF8C6D16AEF257193F50EBA4|voice
+modules/single player/audio/vo/ru-ru/vo/main_sandal.fev|3345|B4223659971C3B26A4F1FB0C67811C1BE5608E9CD31F4DC42D304597A1349902|voice
+modules/single player/audio/vo/ru-ru/vo/main_sandal.fsb|211744|6094F6B0609765EAD42B3D8652AC96F61A980FF96730F77D864ECE2FCBE85992|voice
+modules/single player/audio/vo/ru-ru/vo/morrigan_main.fev|79159|BDF1A7D492E126359E1857DEFCD7D7180FB60C9186E05E1ED6C1DA3A3DFCBE49|voice
+modules/single player/audio/vo/ru-ru/vo/morrigan_main.fsb|40361376|C8C72FADFA30E9CF31768698B65FBBD5018DF9FC478156E54B556FA482BBC6A8|voice
+modules/single player/audio/vo/ru-ru/vo/nrd110_disgruntled_patron.fev|3040|91623E8FFD86F6C5FE740903960EB1C0C65D877C203EDB02300E41CA3E2383C2|voice
+modules/single player/audio/vo/ru-ru/vo/nrd110_disgruntled_patron.fsb|60416|11B51DD050B024CCFC3C8641AB5B41CE61E8A4A3A612683AD86CA6C6B8C38716|voice
+modules/single player/audio/vo/ru-ru/vo/nrd110_innkeeper.fev|5830|26D1A4AECF02BD07E78FF977707197984A6C1D94BD1FC595273438FE60598295|voice
+modules/single player/audio/vo/ru-ru/vo/nrd110_innkeeper.fsb|1089568|BF149C7D01C1A6C13A3F47F5C353B4D48C9316C56780EDD0F1B5F4041D49CE1B|voice
+modules/single player/audio/vo/ru-ru/vo/nrd110_shady.fev|2844|F2A45D2381D216A65BC4745560C58C90E70CD87B1ECA465F3A5716BCB79F3618|voice
+modules/single player/audio/vo/ru-ru/vo/nrd110_shady.fsb|33856|136231B29C176983B01C38E411E578DA2740454B5A08D81696400CE59374DF04|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_ambient1.fev|2992|1453B0BB0E75160F73F2806F03BC910E26203EDB413D2D44FA8297DFF41B685D|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_ambient1.fsb|101696|149E8EB503AE133D1C6B635CF07053FE9D49371CDAB6CAFAD2A1493C2B6862FA|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_ambient2.fev|3120|E64BAEEEB373376EDC694E62E7B00055D94D8A6C93EB5B6F16AB051F77E7328E|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_ambient2.fsb|83680|A22E4AB73C872CEADF6BA7EF0B1622B0E3F1DA7D80CFF12CE2770F516F28552B|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_apprentice.fev|3380|0A5604485CAA03328AA0573DFDC2FB0842A44F93FCCF70B034F1BC4B5C07CBA6|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_apprentice.fsb|320192|EF60B779B0687BF6A4FCEF2B2B4D0CC3CFDF722B19B48C2249A2FE2563FF60E6|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_athras.fev|12165|EC24CE1D7758779DB57EC41E541DA8C9F785D39D5D595580F13746C41F0354AA|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_athras.fsb|4298368|5A1C959CAFAF479377E6D3F6652050AD5C04D5DC23F2B35865CF8711F19AEE1E|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_cammen.fev|11890|DA3A26976C65E2FC78CA5668880FD845F1B2BA8DAE7D5BE4348961CFD728A61B|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_cammen.fsb|3247040|25D7539119716FE66A37657415EA08C3548F7EED83734A6FF698226D50362425|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_elf_child.fev|3746|A077279A7FDC2A344791364F597ECBAD2937F64F10669303E11177617BD68602|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_elf_child.fsb|283968|233B01326F8038D5AD46B7285D65BEC7C443DC8FF7A9D0892EE18CCF55346C76|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_elf_female.fev|4472|679DE491196DDA3682CD6E4C6A344BE99C42224B3ED86DEA3AEC6F46F49DF1AD|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_elf_female.fsb|769504|43668827A54B564D8C97737C37B9A4765E58C1105A0CBC9F05AB03BD9038FD45|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_elf_female_02.fev|4678|4FCFC6B176416F249301D09131D0656058B8B483899A6BFBE275C4CF650FE754|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_elf_female_02.fsb|914272|26FDC535B3D21FCB36278012CED9C2A255045902C527637AEDCF53FB0A5D7EC2|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_elf_male.fev|4592|EB4F85203E7F1F4A0961DF3185D07E0F1919E468E0283766B483211B9793F450|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_elf_male.fsb|765088|F29440F59039F1F00A5D31290738821A81E67CE7DAE75606710B05FD75864793|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_elf_male_02.fev|4685|A77861FC58AD62246421231B786F8D1B52042FDA19931AB0C922122CF5910A1F|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_elf_male_02.fsb|870208|C1405993289C019D08345D6C856137076B3BC57CE472D929E42B275D9B7305EC|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_elf_nurse.fev|2864|1D378796814B3B51EBABEA80721317981060D4097B86F78E2727CBEFA0DC057A|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_elf_nurse.fsb|43936|A44344A4C88D835F5921F1AAF36AA399F57864E98E573374D7B5495B5C4E1EE2|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_elora.fev|8615|3369CFE09C121030318043D77CE5B7907E0CC51DA0C34B22500B8850A7A4A2BD|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_elora.fsb|2590112|C4C5EB994F4777D19811886A319796112918820A5288E6BD5DB7D7ADFFD90BEF|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_gheyna.fev|10068|0FE3511F21AB4FC3B3ADC068E92C5077378A111B037C201C74B8F15D845BCCA1|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_gheyna.fsb|2926176|3D7E4BBE1ACF47F83A4E7A0987F381E1356815EDB5FF7E400D16BF84FEB3231A|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_lanaya.fev|15697|7674CBAAC208E0F41850D080F3FC54AA46E1801BF2C5ED61AA19C94FF1763C6A|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_lanaya.fsb|7588896|9754776F38127A669C04D7D31B9A7879789CCED8C4B4F373FCDE518F147FBF0A|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_messenger.fev|3713|7121C658908FC31C9CF54F20F3042BB200FC566D1A5FA1EC317A4BF450CCADF7|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_messenger.fsb|549216|935E305F722C05DCDC5DB3405BFFE68301F5870917F62A438997D711E6F21FF1|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_mithra.fev|12164|0272069A3C31860ABFCA0B8C598729463CADEF9CD2C65B18817D6455612F0F4A|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_mithra.fsb|4132864|5BA1409E3615FDC5C57A3E8597A3C0344C2F3F5E12199227887E25D77594CC41|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_recovering.fev|2938|7EA4F9A3B4821F24D6E581510748257BF5EB501FE12A0F172F034DC55D90BECD|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_recovering.fsb|102784|CF64B23D6568493225201BD83F37FF535FE310CFB967AFE973B90E2CF52D7182|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_refugee.fev|3175|03DE52C83C141DD78D73413F6749B92DC9A51DD20F3E087D9EB253DA3F773B95|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_refugee.fsb|196000|B791613D3DE70D85F2DCABA9CC05CBE8A10009C3AB94CD2A0E15D3BC1CE5A6FE|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_returning.fev|3388|B01F79E566D26514056CBC2E5E052DC7C2A8E699D76A937C7C44791C48A4A414|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_returning.fsb|392672|971B2C34AAB16DB0118590B8E8302FBC27E355D988E23DC4F684EEA6488AC327|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_sarel.fev|16887|BEC852D2877149BF71CA93080922902C857C06D62E36A927FE66F00C99220ED6|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_sarel.fsb|6946720|4A69AD02145DD6D74B30B05FF3D816038A6D9AB4FF1C112D0258D57CCAE62712|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_sparring.fev|3376|84A20EDB506DE636D27319BFA23D29A893D23F8797FC827C7526862D64576A09|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_sparring.fsb|196000|4669AAE9FCDBF531366EB16E8DB20667EF80558583C979D04DE4EC6616EEA584|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_varathorn.fev|8792|23D69AA92C74D5834950D5F5B8C4F35DCBD9863D0B5B219212CE858ECFF53740|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_varathorn.fsb|3216320|865B950FA084425E2EEE80BDBC98C1F88006750A15F5D57AF35E2682A9DF0D87|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_werewolf_01.fev|3075|1460BD6424FA8FC3BC6813A2942E466B21B5640F9B6191968D72B6DF849EDC73|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_werewolf_01.fsb|138752|3C4E50A55B40388D16079FA11D33CAC100EE039731013A4FB10CD2794DEF30E6|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_werewolf_02.fev|3410|BEA53D9EFFFC91E8F0B3494E124105F7C83D43C9F504441F59ED295A42868353|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_werewolf_02.fsb|327808|DB28560BDD67AC7EE222FFD77071AC019D81FE8DD95A7B410BD801D018195E03|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_werewolf_03.fev|3395|7FFA59F9D0A577F2C53C6407FCF37E2269DDA8472DE5E2D2D1BCDAE6492DB2BF|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_werewolf_03.fsb|354944|3F48FE49B55FAFEA5537B8C29F1BB2F425A7FDD79F791992CC9F03AC65DDE6DF|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_zathrian.fev|34427|6C75F327256BB3C4F057A80CB783D998033CAC7F00880063D08DEBF55BDFF695|voice
+modules/single player/audio/vo/ru-ru/vo/ntb100cr_zathrian.fsb|13423296|359113AE3DFE641A95D80E85FCD1870F8A2F22B4CD994DC4F1285D84BEFC9641|voice
+modules/single player/audio/vo/ru-ru/vo/ntb200cr_deygan.fev|7966|F0D9F8B627D6183791CE04A36DC6F50DC2C65A11F24D01E544A9937066300F0B|voice
+modules/single player/audio/vo/ru-ru/vo/ntb200cr_deygan.fsb|2166496|0AA6C3037E01D62EA54FE411C13C84221FB03E9552B785B8CC5C63A1B634CC1B|voice
+modules/single player/audio/vo/ru-ru/vo/ntb200cr_panowen.fev|5569|D6B0D6820A049BC8DA5A5D29E5F0BDDE72B31EA37152E7B8DD5D49822912282B|voice
+modules/single player/audio/vo/ru-ru/vo/ntb200cr_panowen.fsb|1419968|3AE99462B43D0B3C1AB62BE530A79A9F8A05AC123F48353FF995FF478DC8F3CC|voice
+modules/single player/audio/vo/ru-ru/vo/ntb200cr_swiftrunner.fev|9246|C041762DE6CF0FA989AADC4FDD00C1C4366A1EFBE861C27A2600CE3E4B5476B2|voice
+modules/single player/audio/vo/ru-ru/vo/ntb200cr_swiftrunner.fsb|2758272|AAC6C7E1D46E0DE8D2361731FFC7BDF7507256B8085EC70E5B66933BFE03211F|voice
+modules/single player/audio/vo/ru-ru/vo/ntb210cr_danyla.fev|6063|E7C6FC95FEECE8535D3E056FB5A4142FA4A6342F950FDA25BF1060FF9ACF326D|voice
+modules/single player/audio/vo/ru-ru/vo/ntb210cr_danyla.fsb|2263840|564F386D09717456B96D0180E30EFBB82695611A719CCE81AA34442AE633C852|voice
+modules/single player/audio/vo/ru-ru/vo/ntb210cr_gatekeeper.fev|10820|F21AF19F48D0391A0CEC80E37124C60530BE7C82E2A26D178C0D8F214D23393A|voice
+modules/single player/audio/vo/ru-ru/vo/ntb210cr_gatekeeper.fsb|1051968|211641A53FEF8F3ECC83979F7923E9D4F1FF52AD917B2BF483DB425675771C42|voice
+modules/single player/audio/vo/ru-ru/vo/ntb210cr_hermit.fev|20604|DD2503B9F5226017C0B820DCCC7BE0547D21AB55C46E8DC504128A196D56E00D|voice
+modules/single player/audio/vo/ru-ru/vo/ntb210cr_hermit.fsb|6841280|2D2D5428F0E1AF718692EA1EB0FACAF02372EDBC42C3C00775B518ABDC2EA552|voice
+modules/single player/audio/vo/ru-ru/vo/ntb210ip_campsite_01.fev|4965|5993815D5E6C3C078D1AAF110961E4D292D00B06C34C7CDCEDA48AB61F7ABFF3|voice
+modules/single player/audio/vo/ru-ru/vo/ntb210ip_campsite_01.fsb|320032|D53749F8240CD941E3BC46EE710A350396322F6B737650DCBABCD8EF4DB501DA|voice
+modules/single player/audio/vo/ru-ru/vo/ntb210ip_campsite_02.fev|4111|3D5A462EC2C30F364DB467CC0460A4DC13EE22CF5348873772BB3A8994EB7345|voice
+modules/single player/audio/vo/ru-ru/vo/ntb210ip_campsite_02.fsb|334880|C6A31C3AF6A96E5688B408AD71F61D4DFA68B96AA572192409DFD6DD5333FEDC|voice
+modules/single player/audio/vo/ru-ru/vo/ntb210ip_campsite_03.fev|4111|26FF164442B8BE7B20F055275B339B1D617C53BF7F421998BAE6F10DA705CDFF|voice
+modules/single player/audio/vo/ru-ru/vo/ntb210ip_campsite_03.fsb|333440|089E4E1A9228E6EBC9EFF436CE110E52E80310CC19671513C386F8C53CC1FB8E|voice
+modules/single player/audio/vo/ru-ru/vo/ntb210ip_campsite_04.fev|4111|3D7D4822A627E29E666FD67ED216C20E8E04B938029E97ED4024080EB6BF9F69|voice
+modules/single player/audio/vo/ru-ru/vo/ntb210ip_campsite_04.fsb|310400|C2D3DCFFE2E848E5678AD5EDBE8D2130BF9CCC3C1C9D5A7538E4737BC84F9BC3|voice
+modules/single player/audio/vo/ru-ru/vo/ntb210ip_campsite_05.fev|4111|8E2437BCBAF2E50FC04BAB2C07146965AA560B1640472DA269B70F18429006F6|voice
+modules/single player/audio/vo/ru-ru/vo/ntb210ip_campsite_05.fsb|345600|B936EE00B25E6A4858867A5708309279D1DE5080C261381D558E5D173E870C3C|voice
+modules/single player/audio/vo/ru-ru/vo/ntb210ip_campsite_06.fev|3010|01644EBA7E8AB84F4BC44F4396F9EDC61056250870367B28E6E1687F4007644F|voice
+modules/single player/audio/vo/ru-ru/vo/ntb210ip_campsite_06.fsb|183264|86AADF0258D4370E83F8EA60C6EFDE4ECB3FFE4E147E49975D5E0CFAD4B8D52A|voice
+modules/single player/audio/vo/ru-ru/vo/ntb210ip_heart_path.fev|5402|D1211B0427E07E6B48207966859955824139B1508856F1ED562CB6F17D379C9E|voice
+modules/single player/audio/vo/ru-ru/vo/ntb210ip_heart_path.fsb|631520|9DC6FE583413198BECD3E9E9C350A0C82662EAC55317EE4ADC2C6B77A482DA98|voice
+modules/single player/audio/vo/ru-ru/vo/ntb210ip_tree_stump.fev|3066|C33A842E3505443190286C5B7FB26DEFF5F94DCFEBF5ADFD4C1C49DB1F2C9440|voice
+modules/single player/audio/vo/ru-ru/vo/ntb210ip_tree_stump.fsb|178592|89990CDE854CD1E31ACE3E349768E9A8F7BB344DE79BDCAF4FD16669F8A29160|voice
+modules/single player/audio/vo/ru-ru/vo/ntb220cr_grand_oak.fev|72986|8D6512A6B073C93435FF3A304121827F95D2C492977BE67A03773AA9047C9C06|voice
+modules/single player/audio/vo/ru-ru/vo/ntb220cr_grand_oak.fsb|4622208|5D337BCAB4ED4A682C544921208A5B6AFD95AE51231077851EEF96A9A5CA0F1D|voice
+modules/single player/audio/vo/ru-ru/vo/ntb330cr_ghostly_boy.fev|3056|086EAEAC0BEB156CF738CE48C658F2A858F47D57B220A2DEE5B370BEBB3335F3|voice
+modules/single player/audio/vo/ru-ru/vo/ntb330cr_ghostly_boy.fsb|109408|BDF4942C9A5A818E7EE25C435BC4ECCC9EDE533C1E78080E3C12AB5FC9FAF938|voice
+modules/single player/audio/vo/ru-ru/vo/ntb330cr_ghostly_elf.fev|2807|E417FA926E433FA58B16F317AE28B9C5BB8FA0767DF1376F80030FC6BFAAD3EF|voice
+modules/single player/audio/vo/ru-ru/vo/ntb330cr_ghostly_elf.fsb|23424|9AD059093FE2568647FC555484F4CCBC2490451294D303A196B7FF683B005F79|voice
+modules/single player/audio/vo/ru-ru/vo/ntb330cr_shade.fev|2907|D36589830572220E466CE7A158E84F030398801FA049C160A0458CC77DF49C8A|voice
+modules/single player/audio/vo/ru-ru/vo/ntb330cr_shade.fsb|78784|7715E5703F003AE5463D18929204CDB21D583D2B63C2FB6EE43B022CC0A12176|voice
+modules/single player/audio/vo/ru-ru/vo/ntb330ip_phylactery.fev|4157|B7B4AA20CA25B2E4ED45EF3B5CB12180E6CD41CADF6C895788A00E68264435B7|voice
+modules/single player/audio/vo/ru-ru/vo/ntb330ip_phylactery.fsb|428480|9B6BDA8C558D9593369F8CC50C7B61EA990219E43CD25D241079E3A6CCE5B2BE|voice
+modules/single player/audio/vo/ru-ru/vo/ntb340ar_cut_attack_dalish.fev|2900|B252B6428AE102D7E4E78868697B4D590024C3E3318D0317167872646EB2FF6E|voice
+modules/single player/audio/vo/ru-ru/vo/ntb340ar_cut_attack_dalish.fsb|59520|2F6C945C41563E10A7F3F7A0A40D8482B233E29B66D60A3A157CAAD0BA095E57|voice
+modules/single player/audio/vo/ru-ru/vo/ntb340cr_cut_ladys_plea.fev|2958|165EE97BF804DF463D1264DA4FC8A104479C1FBB05C7613662052EE6E6D8DED7|voice
+modules/single player/audio/vo/ru-ru/vo/ntb340cr_cut_ladys_plea.fsb|106400|96911277546BD7F7B8B6660D910C7790B4A4BAD77AB4CA23A64EB05729E09F28|voice
+modules/single player/audio/vo/ru-ru/vo/ntb340cr_lady.fev|13162|6C2937319ABF6107C8F0110328EDF26023179F7CB86E13EC7EC91891B6FC285D|voice
+modules/single player/audio/vo/ru-ru/vo/ntb340cr_lady.fsb|4681312|326617B85787F95033FE12497C6DCC12FF1687A1A9C84A3CE0281D7DF57B15ED|voice
+modules/single player/audio/vo/ru-ru/vo/oghren_felsi.fev|7665|95FD717344D0E369AD8A4D27AB5D3C92EF037E158EC8553E6BBFD81AD8AEE9E2|voice
+modules/single player/audio/vo/ru-ru/vo/oghren_felsi.fsb|2281184|D5E8A7C6CC8EE03CA76E75E5CAB54C5A0FA6C6BB785A598948BB0A544F41C283|voice
+modules/single player/audio/vo/ru-ru/vo/oghren_main.fev|38957|8665B317C941059E152159ECB3707AA657AB75F068E3DE43FB7BA230F88988DF|voice
+modules/single player/audio/vo/ru-ru/vo/oghren_main.fsb|21528896|8B2DE21FFD06667A67B8365C4F0F75CB1BED0F76BC083A5B4B11ACE8603C87F1|voice
+modules/single player/audio/vo/ru-ru/vo/orz100_ahren.fev|3701|69AA61629EABBD3590C55D4293ACDFBDB8AE500EC2B8A038749479E08BA092C5|voice
+modules/single player/audio/vo/ru-ru/vo/orz100_ahren.fsb|533152|5259166125D2B4C8D5B5B6C6894C4D6730E9F3096D447B4C1AC92A0D549B103A|voice
+modules/single player/audio/vo/ru-ru/vo/orz100_entamb_1.fev|3096|47E4439D780DBBD645F1835A0D97BBEFB5A5FC09CC98CA9588CCACDEE3F8A780|voice
+modules/single player/audio/vo/ru-ru/vo/orz100_entamb_1.fsb|96128|FD58DF0B4BB91C59BF374A65C51499DD0F1AAD19D83F0020A433318E1F117DA2|voice
+modules/single player/audio/vo/ru-ru/vo/orz100_entamb_2.fev|3352|5FE4EC264EB401CE5C31C04DECCE9C7FA52EE13345C138C3D60450D5E8D44187|voice
+modules/single player/audio/vo/ru-ru/vo/orz100_entamb_2.fsb|146144|610037E12BC0A9DF373ABF92B55CBD0323A2535D43CDAAA238586D19A7025A83|voice
+modules/single player/audio/vo/ru-ru/vo/orz100_entamb_fem_1.fev|3136|35419B1855DD609A61ADA960F277067A5DA35789E2108615890BC1F5204F193B|voice
+modules/single player/audio/vo/ru-ru/vo/orz100_entamb_fem_1.fsb|78368|15699BBCD6B53DD6AF509EFDC39933245C4E791EFB1793A15EB8FDF4FB29317E|voice
+modules/single player/audio/vo/ru-ru/vo/orz100_entguard.fev|6411|0D5F2B417195AD75581878A29F0E6515EF31F430F88D6D561B3D82C346ECAD23|voice
+modules/single player/audio/vo/ru-ru/vo/orz100_entguard.fsb|1470880|F371153B631AEA9F56BA53195211480202E958C0F7C3DB8EDF0319D85222ECEF|voice
+modules/single player/audio/vo/ru-ru/vo/orz100_exitguard.fev|2917|380C5C2D24FE0551472F482D05B48FB33EFA6AFF5BF36AF2F6459F8F5376FAD6|voice
+modules/single player/audio/vo/ru-ru/vo/orz100_exitguard.fsb|21440|BBA4C7147ED8D2376E24FA406230F9A429E5E0F52F17F1C7D08152DB422EFBF9|voice
+modules/single player/audio/vo/ru-ru/vo/orz100_liteambient1.fev|3268|0C4B3E4F00C87B3C4D92E5CAA95F758678AC0E0B5183A71CC46908A34CBACBDB|voice
+modules/single player/audio/vo/ru-ru/vo/orz100_liteambient1.fsb|175968|24703574E5CC5D5195F12812F673B5C620AB0622176E503363CC82F1C19CF862|voice
+modules/single player/audio/vo/ru-ru/vo/orz100_liteambient2.fev|3268|47EAE22A5524459285CEE8C643EDE5CE6FDBABC7D5F4D57ED0B50E0D30E20810|voice
+modules/single player/audio/vo/ru-ru/vo/orz100_liteambient2.fsb|148160|C783B5D4AE637FAEAB791BBECA3BCCE18D5CE71CE64DB5E6B85324448A6CC35A|voice
+modules/single player/audio/vo/ru-ru/vo/orz100_liteambient3.fev|3268|CFA53ACB12109D5CA54AAEBDAF4635DE01983342E35D1CF553C2D6984AA2DC8F|voice
+modules/single player/audio/vo/ru-ru/vo/orz100_liteambient3.fsb|186016|EFF5C1848E1014A3718EBF68828D970E05BA5E87A783FE061D7BD9812AECE968|voice
+modules/single player/audio/vo/ru-ru/vo/orz100_liteambient4.fev|3268|85DC691B001B1AE86422252A6960203AC0CBD717BD7F234816E1DDE7360C528D|voice
+modules/single player/audio/vo/ru-ru/vo/orz100_liteambient4.fsb|162304|0248DEBC01B6B4587357EFC64978E6D8CA0A6927480F2FE0861D512422A58015|voice
+modules/single player/audio/vo/ru-ru/vo/orz100_warden_hunter.fev|2809|382A6684450F13EA9DD1114C5422A7774BA437502DAA4DF08AE18F8C229B6F92|voice
+modules/single player/audio/vo/ru-ru/vo/orz100_warden_hunter.fsb|24608|D063918ED1F5B10DC322933B23E43A49F1AAF8A991EDA5E0D94F6CF7471DCDA4|voice
+modules/single player/audio/vo/ru-ru/vo/orz110_beggar.fev|3028|BAB9105B78AFDA85543FE147AAB6CFD21BD831738C2896530306B790A2D9B0B8|voice
+modules/single player/audio/vo/ru-ru/vo/orz110_beggar.fsb|91232|1DF187B09CCA624D073A84FAE2F5BE302574C1821492F63419A3331353EDA80A|voice
+modules/single player/audio/vo/ru-ru/vo/orz110_guard_1.fev|3279|F436FB09FD47D0F1A1C9BDD00D7AB4671D67B3A5A1AE7564F2A8CB7EE6627E87|voice
+modules/single player/audio/vo/ru-ru/vo/orz110_guard_1.fsb|171008|044E0A8891F7557ADE5DD519EB9298637549FCFD7612B63272D8106AB134DE48|voice
+modules/single player/audio/vo/ru-ru/vo/orz110_guard_2.fev|3279|C19CB0B1DFEF45BED584F2F04923BDCBE5475F033ADA350A0DFD6CF8697326C7|voice
+modules/single player/audio/vo/ru-ru/vo/orz110_guard_2.fsb|174144|E893260BC084931EAA0501032C00543E6B6C4062E62F3AEB45B73991D5BBE315|voice
+modules/single player/audio/vo/ru-ru/vo/orz110_guard_welcome.fev|3077|A1087123AE08F944B6A892F8A5909E42A1134225F121CE3E05D90C4F5D2D4195|voice
+modules/single player/audio/vo/ru-ru/vo/orz110_guard_welcome.fsb|97440|61D1EEC8D08341295E197A7FD1138181CE78D701F4F8DB9A3584AD03C1ECD610|voice
+modules/single player/audio/vo/ru-ru/vo/orz110_scholar.fev|4665|1FAF773196C95514B02ED9E07172AB84D509CFEE8DEB13E441E2B7C7C0F96F06|voice
+modules/single player/audio/vo/ru-ru/vo/orz110_scholar.fsb|1093376|4FC0C003401F66F46C1B2854BA32F65470C74765054961A33FAC7E3D5BC722D9|voice
+modules/single player/audio/vo/ru-ru/vo/orz110_smithamb.fev|3032|2AC39DBF958857BBEC1CCA9825CAC559FC3C186A5EEBA052F079F3F541E07E7E|voice
+modules/single player/audio/vo/ru-ru/vo/orz110_smithamb.fsb|126496|FC3DBDB2C22969992C5F2FA64F67F577F091DBA204356559A0E0670809232F9A|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_ambient_f_1.fev|3388|86FD37F9BD5FE9DEB0A5EBE473D61B7EC3523FCD42AA64191BC210BB3CE61D33|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_ambient_f_1.fsb|171584|8BC41586F4246FECD64954355F7F4AB4ADA0313A06A7F79025B275958E8F2AEC|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_ambient_f_2.fev|3193|16AA1F2C5C7482B117B8302C0D2C8074BBE160045E1EB6BE0AFACCC7915FF8E9|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_ambient_f_2.fsb|117056|37F74FAB9BE857BF5C8807B56E1C55BE94242D0C95E2063E6EA71BDD706DC559|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_ambient_f_3.fev|3193|4CFA47579F51095E2DB7B3A8E7067088FFBA8500F71A4711134DD53C260CB194|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_ambient_f_3.fsb|104800|1DCBD11E79125618AD6003DD53AA9F3DF6C921A23D516D4D73745931B7B8E33A|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_ambient_f_4.fev|3453|3B5F811E9BCF82E7307775BA4F1722DEBE905812BBF4F302A68EFEACD5073E34|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_ambient_f_4.fsb|188928|02E20F72886D325FF264F4FA040E0EE1CFC384DC90EB3C4491494A1E1E245500|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_ambient_m_1.fev|3258|CCAFC21C9779F2862B06D02633E4B6ED8204A5DCC101C2ADD6F64A182AEA9164|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_ambient_m_1.fsb|184160|2DBE85BD2765F1B0D0CA42D1D9C9CB8C6380053079E83482796EC567C1749DF3|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_ambient_m_2.fev|3258|CFDC727E89AB5838B209F54453A7501061E59EE87FB1623C1901D307065CF5D5|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_ambient_m_2.fsb|216064|3B158036516282B26996CCD64905D988472FAAF3682EA697EE5542889DE452BF|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_ambient_m_3.fev|3453|3B7B6D337D327CDC6B6CD89E7FC061084D56727FC04790D79940FE36C710E50E|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_ambient_m_3.fsb|187232|2104FF7375E6C32A081F9F942F07BA009FE3AD843937F200F649C161D0E87D95|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_ambient_m_4.fev|3323|C4CAF92ED407C5A6669B7660AEF0DDDB24166A2B5D1AC61231F51CC32A3FEBD2|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_ambient_m_4.fsb|212480|4666208F88CCD8C62A9A27DEF229AFF067A50E57C4B14C6286394C7EBCCB2BDC|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_armsmerc.fev|4335|E196D91F40DC6BCA445E96431C9AF09287E8539558CC6F1B0CDCEA200E551DA4|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_armsmerc.fsb|670592|53E7F77B356EB0FAE907B1E9ED795A52A84A909E0A558AF7871AD0526746F4FD|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_burkel.fev|7843|6BA148407F0DCFC6FBDDFBF2F8E84E404DAE2CA8E5A6EBFD98CE934AC9B7A867|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_burkel.fsb|2430496|FF278E71900FC1818B8B78F05BF139D1F49083F8EA52E23768E538EEC8EA4F07|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_caveinwarning.fev|2943|B6EFFC1D4844CA6A09DDAE88788CDEA8DBC0719BEE3DA5257DA6B71E4D0353F7|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_caveinwarning.fsb|28896|D792D4AE78DDFD8CE639AF009ED7CB358B7FBB3B6540B7BFEBF6E65469074BE3|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_commander.fev|5956|6136FCD3D72BF0E5F3CE77EB48BC83F29F084951717C9D8AD1AA44B1B4252458|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_commander.fsb|1247872|855EB85CB8E7E6D5F02007A493CE61EB4A3B1E02527258C306255529ADDA8F7C|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_dagna.fev|7232|CE7B2018063360C87C6FE8B1DBE4DE00E5A175E46344C5C8EAF2AE87A6A902E8|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_dagna.fsb|2060928|7E3CA560179697FEF5BF9FB1DD9AED6762C6CE6517B6CB21ADA389D05B1D3230|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_figor.fev|4721|D43846844ACF23D3FD107BF0C17A509DA3CE3DA9B00A0AF7059C22F2E404004A|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_figor.fsb|903616|9BBF3F673E87FA5D490369DE6066889CE866A4AB91E7E46B004A08A0C31008F4|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_filda.fev|7291|A5BB2DAFC005AA5F3FB11A7118576412C04050E109CA9E584C21090B30292F4E|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_filda.fsb|2209728|5FC325C57F3055706FACCB6FA4DDDB98D03964D78856361EC7ACAB91D895289A|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_firstfight.fev|3556|3B9198D55223259C93C1D0BE19640B7A8DA1279D5821A2FF7BEBB96081E8974C|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_firstfight.fsb|256128|6AF10C6EE10ED710CC70F2412DEBE28515E4EC952866A6CFAD13FC73319B6C8E|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_garin.fev|4437|60491F50484D92FE4DD0F1407F34C57F7AB8336B7E0C9D6BDF7F56F01E76771B|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_garin.fsb|887968|7DED0D3BE3D78348B023E46804820FC0F84E10388438D3121842817F5247EB94|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_guardsman.fev|4910|C7AB0DD9563D4C83E2757275B68486B9DCAE4DC6FE46CF740661F6D56A18C3BC|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_guardsman.fsb|1382240|E795674276D498C1FB859EE308BD9CEC69779050540FFADE4CB97F694C41701B|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_guard_1.fev|3216|99AF8B78B9A7C672BF6A6A136445796CCF86D40FB84DC843BAA58183ABC1A26D|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_guard_1.fsb|163264|28DB9F46814BDC91B752484CAFFCD6E14C38333D489C8FC31C5BB55AE914CA31|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_guard_2.fev|2913|BF00633F794A5C96A90960F6E8B0012D22DCD1654F016B0BC4242246AB4C57A9|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_guard_2.fsb|33696|1E1BCFA305D05EFF75FA97D836057CE95F594CD4FD109EAB6277CC6142BB344B|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_guard_3.fev|2852|C6C4A5BA1199948F2D063BB2DECD1863F89221D2B99C7D2AF4C8200160734067|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_guard_3.fsb|14176|92275A63B8D42A5703D56494E43BE7ADE87C4C5543AE993106FDC068EE69F0D5|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_guard_4.fev|2913|1513A914D9B1CF0BF5EAF891DA6523F87192D18499DD9CF6FF5FC81E87A72CB8|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_guard_4.fsb|27200|2E27F751CFD0B7D6E0F4BBE9EFC7C2910E4B602771873D5BA2A5318E3F5DF5B2|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_guard_5.fev|2852|50BD09D63E0B2B1AD87FC0F6AD92A7D2B304FE8AC72D78F14BD8411C6A779FAE|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_guard_5.fsb|16096|6D321DA56AD2BC5A727E306F262964B9A6300BABADA6B9FAA2F2E60096362F92|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_legnar.fev|4313|0AC4270D90C2F8057A0919A0F5602E20ED87D48F65332468746D4B87283612A8|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_legnar.fsb|863040|D3A9EA0EF77E5F58D783F7AD9FDF9700ED07FB3CF6698E2F9157750BCA39E876|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_nerav.fev|6416|C6F78C879CECC5777892CFE628B24234D87D06F62C038F04C4FF1840E19CB8D7|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_nerav.fsb|1823296|65DA736F0302C8513D963614E1FB834B1FF672351D827FF96B7ED4C190DB81F5|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_roggar.fev|4975|0AAF4CDD4B92C7AE835A4635BBBC2627F3E8999B2C9C0CE415B8361AF651CB40|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_roggar.fsb|1192928|6D1DAA40446C80BE017434CF67677605D053997AF8BF5076AD562C3D23328C6D|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_roggarthug.fev|2798|73E60AE69BBC5AB6E49863679F2ACD4BC775132CD0ED6B027454DA110953CDA7|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_roggarthug.fsb|8064|D328E410D22F8A78EF6745349258CBEE36AE2C700BBF93FB3EBA0E958C6465F8|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_soldier_1.fev|3041|156393CD657018CC5AA77D6B37937B5E7DA4EDBCBADC153F9FA4A55073C2E7EF|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_soldier_1.fsb|96448|37755E90E6595B7FD54FC2422240C72826F621E132341FD727C8A6AA885D9DF6|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_soldier_2.fev|2860|57675E12C084395E6FA2E33ED239CE00D9D6FBBD991EA525AAF7EC07D72E5460|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_soldier_2.fsb|46080|6D27B4496ECDDD5A1B44F8523810EF02FB95100AFFB13157F8A0D4FC510C5F89|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_soldier_3.fev|2860|B33999D433EE47602EB306279430C0120A9788570DBFA7B7EE1BEA2A63AB5AFD|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_soldier_3.fsb|47296|DA64168575C9E28BF2B4B759659A80A490FF62FC083959BA523839768FFEAF50|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_wrangler.fev|3583|62A4511537E17841202F639223D807F67BA443CDF9F3775DC7C59412E75E29DE|voice
+modules/single player/audio/vo/ru-ru/vo/orz200_wrangler.fsb|395456|42776EE44F0E72732C09657FA83E2E2D72613735427BD6FA67C8BBF1D631DFDA|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_corra.fev|8146|5F7C86E438E4095C7169EF9379312459B23C634D1545DAA60DDF4E1094FD13A2|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_corra.fsb|2271552|47A1C785997979E84230F6C6090F23DDB8185E6ADA71B8F6117A16521A90ACE3|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_drinksong.fev|3943|0F814935D8E3D3794751452F571128ADDA4FE090F892253C3BA0701DAA2C98A0|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_drinksong.fsb|284928|89FCC6B90A9E24ADFBA6D6003C5151F3B2651ECF4E190FC70FE74B02C0C68FDA|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_lordhelmi.fev|5769|13F2C7997BF98A1A940D965B34939A54ACEEB6CE8F9A262C9DC5C3FA887C85AF|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_lordhelmi.fsb|1603680|DC34617036A6CA0433A12CA78626F97274301A90A85F6986EB16E0AA234BE33F|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_nevin.fev|4901|F08A77FEEE70FAD8414265A1CD72E5CC3E5D5CFFA0E14A17293271DFE6BDAE26|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_nevin.fsb|859232|2D96F82E7EF0C4960CA7BDD7022E90F6ACDD6C2A27BBB0BCD141317664293748|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_ordel.fev|3963|2E563E797C2C0BBE2AF66F8E22EBF99B35C6FA534325E36F206F1C8702BA2D92|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_ordel.fsb|501920|04570DE87FE242CBDB673B086C3F8DEC20F5A6818268084A9211E013DBE07DC5|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_reveler_1.fev|2923|E19EAB0E33C36044C752E030BBDBC87C5C16CAD5D754A230BAD80D3CBA3CDC6A|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_reveler_1.fsb|45920|7A48D6CBDEEA6D001820235504D06D6DAB94CA15DBCDBAED25D7BB47E190B917|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_reveler_2.fev|2860|20F22CA58C00F441386E553D436147A2FA38F4901AAB88A415D1A4BC9037B056|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_reveler_2.fsb|27360|52A83D9431DA2CAEC182EEA8032E5CE09CE46EFAA15905714F97575B16FAFFF9|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_taps_amb_f_1.fev|2938|5C0D1CED37DA858DC303C6215A08E43CD39EA76F45615FDE709D5E8B5611FAA4|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_taps_amb_f_1.fsb|74720|538D95ED12DE039B69EE21FD3B9EB31404A88894C6FF5AA0F74160E6ABF5A5CB|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_taps_amb_f_2.fev|2938|FA3DB9BEC42313A20E94F6F884E6043F40B5775B31F9A7E63D7C8ED9C1BA0B7B|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_taps_amb_f_2.fsb|20928|D6B7746FA304D4AF700C17202056B95D9C83EBD7846981B5AB4D0E7AA45925FF|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_taps_amb_f_3.fev|3004|4F90CBADE2DFFBE04A6CC6853EF65290404E68C6AB5F8AAECAD13C6AB7CEAC4B|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_taps_amb_f_3.fsb|33280|3D21825022770CF8C4E47459BE7C7D1475F8113CCE340E7AF659FD679A239344|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_taps_amb_m_1.fev|3188|55AC775A1C00984442866EC9FB4EE55747F1A39265DDB0201A779422166DBABA|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_taps_amb_m_1.fsb|117984|32BF3CB74D88EEAF0007A7C101885B29CC839C0FEE8235BC344C9164180D0CE9|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_taps_amb_m_2.fev|3004|6481ADA381865521FB4EAFE97EDA6E1823576BC51A047B6B368302C897A1D37F|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_taps_amb_m_2.fsb|56320|3506F16DDB3B08550F905D18012D08CA3D39B72A99480EB1D4E735922984EF69|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_taps_amb_m_3.fev|3070|828BBB256E8C1BB52197F6F80B993D22F1F71AB188C0E71002A289DE4F156C29|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_taps_amb_m_3.fsb|89504|DFC298A0A625C582E43912ACA00617FB99CC390C8C7CBF63F1BCD9B7148D1734|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_taps_amb_m_4.fev|3136|9A73DA64E7B35B96070927ECAC59036DE85F986CDC9D3BE5FC1FC4265287EB28|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_taps_amb_m_4.fsb|110048|F6D212BF5ABDC04EC41F651ADE226775D874B7B5E5DC3D16E5D02E8D2FD3C259|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_taps_amb_m_5.fev|3466|A823DA296D6B3C1D79385A21062023A52BF6719E3428557958FC7BB74F6FCBE2|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_taps_amb_m_5.fsb|204768|26C702538DEC2F1937F5EA1FBEA11373FE729BE2D50AAD0E919EF68C0DFBFC61|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_waitstaff_1.fev|2927|C69E8C36B305D8CD044408321866CC8DD5131424C6337FC528A66BB8418F71F0|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_waitstaff_1.fsb|30080|70E1D5F409048C20A616A2648CE8DB5A33F82C3ECE4B7567D9B45A02A42257BA|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_waitstaff_2.fev|2933|F7578E4C99F7097CE28019D83C0738A3A83FB979A0BB59EA00A90944191A5021|voice
+modules/single player/audio/vo/ru-ru/vo/orz210_waitstaff_2.fsb|31040|08C40E2B27C59CFD468433FED73C94E6D3EA6DD0B8F116B4DEBDD5574384005E|voice
+modules/single player/audio/vo/ru-ru/vo/orz230_headthug.fev|2912|DCC6128EABAA7CFA0CE2083878E9D0B8FC886059D3477A98BAB788FDC20879D5|voice
+modules/single player/audio/vo/ru-ru/vo/orz230_headthug.fsb|33216|19D2C3E2E76C0DC6BB225CC70C21E05FA96B52DB0A989AA3E2676F085434BE8F|voice
+modules/single player/audio/vo/ru-ru/vo/orz230_jarvia.fev|5718|17821C95DC5478F2EA51414B28875CCE61A1FEA95692D959E2A4F0D2AAE63C4C|voice
+modules/single player/audio/vo/ru-ru/vo/orz230_jarvia.fsb|807328|8D3DF1D11F71A482E08B9E67355CD0AFE7CFA3BFB27964A41662BE1E172C6FA7|voice
+modules/single player/audio/vo/ru-ru/vo/orz240_janar.fev|6743|BF3364B6E1322B4EBF839A5053B55092354FB7BD56515B163E929B0FFFF22FFE|voice
+modules/single player/audio/vo/ru-ru/vo/orz240_janar.fsb|1897184|C770CAD7AEBAC350B16392D4F862E82349E55051F66E5040D2B7F08943CFC787|voice
+modules/single player/audio/vo/ru-ru/vo/orz250_worshipper_1.fev|2870|311EB4A3BF542B26B75C87869017FC11B1E59F3D8790FB7920A2D050B99010BC|voice
+modules/single player/audio/vo/ru-ru/vo/orz250_worshipper_1.fsb|25216|05041109074D687B388837805A50E02C97992DAFD2C7395910926B908E2A7353|voice
+modules/single player/audio/vo/ru-ru/vo/orz250_worshipper_2.fev|2872|A1115A38F6AA2DE827C5EE10B24738E077AAE060A46A9708F3B75B0EA6CBCEF3|voice
+modules/single player/audio/vo/ru-ru/vo/orz250_worshipper_2.fsb|22080|ADBB1526175A153D0EB63DECEDF6F518AD806AC0018BB3C43FBD15CEA5104CEB|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_baizyl.fev|6891|C58061B150E94C3075F5FCBC636963FE1AA4D6FD49FEE4B68A09C3E9C932F9D2|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_baizyl.fsb|1784128|836FFFAD9A8FA4B501E8DEFACB07E2A9238C97DC655F53B7E65A38B9BA36049E|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_darvianak.fev|3693|14712F7F1CAE1C8517E757C1F696CE5665FADB67F47AEF6829C2CC5361F812AF|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_darvianak.fsb|269312|E958B10B776C1DB6835970F5B583FCBE0575989BAB91B0DAE0303D8902A6414D|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_guard_1.fev|2852|C8DB73A88CCB6304FB59352524BCE61D85E20EC51BF7C9C55FF098D1ACCE526E|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_guard_1.fsb|13440|3A8D611478A57F612A918064DAF2A756507C04AABB01C092CA522DEF8D8CA923|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_guard_2.fev|2852|49CA39910FE8658BE4F66A39F759DECD5420E151F75512D3240E6CFBB296F625|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_guard_2.fsb|12736|0CE2FE189319D2B85F38378B09C82ADC14CCBBE3D8EF8CDBAF885E564A2E2C0E|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_gwiddon.fev|5663|3EABE87F7C3B71746273B68589D124345C1EF7DA762A7C8C8B4A9C4577FBD85B|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_gwiddon.fsb|1047456|360E7348777F0BA3956119B18E48FD70CEDE8FECC3D3692A69C1836E72837D48|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_hanashan.fev|3981|25E52DF5AB83C7C6341252840FBA6091A16B4B2A41219B1DAAE63CD4E8C6A245|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_hanashan.fsb|558528|F7DE064B0AE2E1BEDC35E57A869F27A53F50427BE30D74848072BBC49BED908A|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_liteboss.fev|2794|3885A1D32B9CD57201E5D6A49F6C513724B31C79D2E84C8FDBBF63E877B6B4B2|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_liteboss.fsb|39264|FD08D3099BB4DFB5CB75DFF0B844499D84CC224E21B357578872311E274313A7|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_litefence.fev|3221|7A431F6364557E7614CD31B2ED095D10F9F34E4F6A4DFA370D39522EB2D76266|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_litefence.fsb|220384|B943D9551EC0D1E5007AD8E362C471F71F3B15BCBB29528BF29270F65EDAADD4|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_liteprovingfights.fev|4153|FF11021B79A561E4403D3F753F1F56C451780A8B8423551206F0AD771E529BAA|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_liteprovingfights.fsb|705024|ADB1C32681A7DCB01BF3428A153BF431103CAF89CFD967FB12336ED4FDD4DEAA|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_myaja.fev|5506|A3F51AF899F97D2416AFECACF937F323FEC5F7C76FEB6AAEE73D923D09D7DCB2|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_myaja.fsb|758496|231123FDC6C4767B8F8C9F77A188D29D6295178D12C71E51E433A74AFA8B1329|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_piotin.fev|4515|8ECDA45514C7C5D2E71FB6120F173C06584DBEECBBD442003EDA5057EFE733E2|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_piotin.fsb|654624|58DBAB9D1BC6E3EC052B0CEC005CA4252F6E47BF753054A5577DB7CFA155D659|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_provmaster.fev|46652|118E86672D73C7EE4893581D28D349677FA54875172109E6738E455C88EE7176|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_provmaster.fsb|5399360|B2FB01BFB9F9154615C1592FC406A8469026A4DCD9D01FF9766BD9788F69FC79|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_prov_amb_f_1.fev|3004|D1A9AE594A89AA8435652ECCEAD51644EF0135EB071C12E9322F8DA1A2AD8AFF|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_prov_amb_f_1.fsb|53920|C8000E14C16981A7624144C4F35D43F971C37330351A2042E8354E7CC7E24207|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_prov_amb_f_2.fev|2938|385132BE1428DD5E79C9620F04619F0AC7C73D0D39B985BBF598652FE18089C2|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_prov_amb_f_2.fsb|40384|C73B5EA752E535F6EBEACFAEC91DBA265ED76B17031DD5049F125522A5594C38|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_prov_amb_m_1.fev|3060|000E21DF3D81122B058D3E5552CC03FFD93DB047090D7D1ED70F73EBC2FBF5D4|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_prov_amb_m_1.fsb|135392|3E06ADAC7E52C4407D625F4A19214883B6BB9FA16EB6BC6032745F63AD536CFD|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_prov_amb_m_2.fev|3070|B5D8E1E4DB66FFB9737C3B7C64A6530EFF40B6583DF6805A3ACDD6AF628DBF71|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_prov_amb_m_2.fsb|71040|F09AF6DB5D0D28BC72B9F81CD930F7AECB31CBE2D61714B12895DF2E3BB40F94|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_prov_amb_m_3.fev|3070|818EE86C8D2BE1F2CA7D414FC355189D7D55A4EA03E9518ABE6BDD184E633790|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_prov_amb_m_3.fsb|127456|A1A7B01FD31772A2FF53E4B906310A760023BAA60F107BB3DC1B1ADB8FD7FF58|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_prov_amb_m_4.fev|3268|19CCAE72CDB9D9814BB9AB3129F93A61E68BB2128805D05B50C51632D92D34C8|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_prov_amb_m_4.fsb|157248|D9280F2301290F70904AEF21CA366B4ADAF61E5DD2F747E2C998744FAD837F1C|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_roshen.fev|3018|4CBBC5C6BC50129DE73648DC631D5BA53A37E10A215FA559E853047BF56815DE|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_roshen.fsb|84000|7069478F65443D68FF3611DEE37F2E8A4B881CDE0DE2020519F3FB27814DA9D2|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_seweryn.fev|4603|FCD5376E306F2F1A63BB8A9D83A0D3FE4EAE878B5A7C6433BAD5BC3B7E3D0062|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_seweryn.fsb|1009408|85CB1180CBA7E87F07021333CCF53162647012908E797B64F76BE4BF1367A633|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_varick.fev|5441|245099538DE2A4A55181A1FD78F05403F1DB8C93C7D63AA1791E6265D8CE7417|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_varick.fsb|1466304|672D01381623E1CDBEF2D9764F7AB062B2EF59D15B95BC894431B38B6EC7A197|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_wojech.fev|3929|87D1BB45711A90F635845731A682A8DCC3A3D77D856144B74F58A321C98A96E9|voice
+modules/single player/audio/vo/ru-ru/vo/orz260_wojech.fsb|464160|33A29B830864BDF017BA8D3954136E1CF05D505C1CBE4DE5A6A4EC90F2EDB2BF|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_adal_helmi.fev|3056|3E1D1E4278996CBCFFD8A7FDE663AAAD8BDC64D75DCFE7D145067C7AE969D22A|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_adal_helmi.fsb|191776|D372E500CA2B43F2A12741BB2F56375B34D1BD110E773B8D439F515E95062E84|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_bhelensupporter1.fev|2816|D9E443799F9AD38BDEA725B54C7B8C5805BAD4BA9FE39E80658B1F0F9769233B|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_bhelensupporter1.fsb|27744|16200451A27D3D10209A64D5F80EDE0403D064B5E20701D64994D1E08BE8BAE1|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_bhelensupporter2.fev|2888|83892927111D1128F330CA908334BA23B846F20698C28B8018E3692350F4296E|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_bhelensupporter2.fsb|34784|3B3D0EAE58FA01F9E4C4B149E8A35BA5BF7E631843A00E346B0CF0997E69B640|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_crier_bhelen.fev|4918|A10E174F9F05F3E7DDD19D6E7D3F3D666CA22E59A7C55D703BF6F3B492A9E554|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_crier_bhelen.fsb|1302656|DF77BD98B120D8267283374598B0373BF8AAD970785EC7AF2092F6351BBFCCCF|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_crier_harrowmont.fev|5058|2C65E1A543698F53F0F4BF65EF80B1D918A27CE173AC5A2530CF32DC8BBE2A3B|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_crier_harrowmont.fsb|1446016|B11D57FBC01C8CD30C27C38265B526737BBA93B264E7FACBC73D58C1326A3E72|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_guard_1.fev|3157|197CD0F3ABDEA9AC3802E4CAE6EDE844FF46F247492A1FDBA446387781136216|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_guard_1.fsb|120672|F1F1C7CFEB5ACC11D7C7BBCB33C622C4C7FF504F7984033B23FE5B95BC5A8322|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_guard_2.fev|2896|B6BC734AD8A9BA24B6F68B49063ECDD6B0CA2F390F7C2050EA799752D8EE6553|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_guard_2.fsb|32960|71B490664149D625A5A80C38C0A91AFAA65C6662FF7BFE9E4DAD3E64C999DDC6|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_guard_3.fev|2835|42DA8EAC4C08B68002DC3A769C3E41B67711D7BB0A7FA67FC85288E23CC6043C|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_guard_3.fsb|25920|879033C40153D8C2D1108CEE7B1AA9929DB2E645752F46C060354EF06C9C004C|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_guard_4.fev|2852|242A94147E30ADE9534566F558E6E3742F7F28F0A9F78280C9B0C9BCC9760764|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_guard_4.fsb|14400|B7A1123CBF6C4571D2038CD9D8BF09938C6EDB0A16B94AF0F80B6FF883F0B581|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_harrowsupporter1.fev|2818|2070A121C451DDBFC79EF07BAA32FE67FB38A480B7506D6F5FE7CAEFF15B59A8|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_harrowsupporter1.fsb|26048|A186A32B576EAC0CD01CED3B156CD73EF2009A1DCF76F2A368EE658A148ACEFD|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_harrowsupporter2.fev|2888|002950390835A71A19934A129BD39040E266908CE56226E3FCDC7A90CBC28CED|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_harrowsupporter2.fsb|41984|FDA1D37C582D16AB82B9D0CF888CADBFD8AFEDB19E2964D981AAED6330E2104C|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_hopefulnobles.fev|3010|6B9C90199AF27D159ACD5B6CDFB4575E273685326B93B0224F4DE8548E73FC00|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_hopefulnobles.fsb|116544|79726854FA7CC619975E33D8211CD02A1F7415D60EBE91601D7D5C341406BB81|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_ladydace.fev|5655|3AC2153A39DE6D44EA1D859F7BFA13A1CB856C538F1E46CEFC626AA91B217D8D|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_ladydace.fsb|1422560|8F38E2B76D207CCB796F197F0424ABCD0D414D1121A71EFE1E6A81EBED618B29|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_litebhelen.fev|3056|7E37286F99C648BD788C35590FC7E0628C0B6F62AC7CDBFF397615026949D9DB|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_litebhelen.fsb|96736|4C4E642A62FFDE447B47E92343F69DD25593D6277644806AF18AB498489438DC|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_liteharrowmont.fev|3084|889DD4A48ADBA5D46D0BA07712728E0AB41A2EA2EC06C99957BF20A3735169CC|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_liteharrowmont.fsb|127680|3E8D2B0B94B0B98E2377FB7BAC3B952274D5EF9CD80FD8A3692A1C13A50CAB96|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_loilinar.fev|4637|995D30B0F45CF1554286008AFD1583349E3E523A04AC357DA150C811F109B482|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_loilinar.fsb|1268608|547F67CB76B67534B2FFB778C335A73528A620728316396E05EEE3ED9EF4D5BB|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_mardy.fev|5836|D4A0A0D4865075BB14EEB0D746DF0432F178E50F1129E149DDF42ADC3ADFED62|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_mardy.fsb|1413568|9E5157E5880303C080F52A03AD4BD69793DA42668E7A800A957561B19DF7341B|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_noblebitch.fev|2928|6DB5CE9EF520ACCDE4F003F309EB8D902CAF198076091205AFC159048B5537A9|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_noblebitch.fsb|76864|C3D77B4988BBA04C2B379F583E729A176D6339D13853703413C8484AA1DB49D2|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_nob_ambient_f_1.fev|3436|5E78483174EA4DF10EF3FAC94E0BEB547BB696E42D902C8F6968EE0F231ADFA4|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_nob_ambient_f_1.fsb|204192|88B184839A3F4FEF961A0E463C9483F5C4DC5723625E57A07AC7D5F4162C3CA5|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_nob_ambient_f_2.fev|3436|E06227F854ED415259EF18821D33A8FEF4FD192608D145BAC33A8814EC72C17E|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_nob_ambient_f_2.fsb|158688|B66E162EEBB4A1122C8249C984E70DF77F99FEA1ECF02E3779FFE5230E9E585B|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_nob_ambient_f_3.fev|3712|34266338AF5D9463C85916268B3BFDB7C7C8977C43C1C21F3800FEDD4994271C|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_nob_ambient_f_3.fsb|263488|A8B2FF6A2883E32AC92CA410BB8F2D23C7DA5E4F6A30CED0037396E53AEBDEDE|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_nob_ambient_m_1.fev|3505|4E8EA3399BC7F37C9496DD616E01E1B5C8C5C4CD2FF94277898F51C9E377AAE1|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_nob_ambient_m_1.fsb|192064|718F35A6D53F607EA1B7C0A71934C7F9161F92CB4ABC6E13181DA8E65EFD07C0|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_nob_ambient_m_2.fev|3574|45B40F10F968056A7A40230B30CFE25FC02EB86F9B9855F7228DBEB8A5AA88A0|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_nob_ambient_m_2.fsb|193408|520F9B9C566419BC03F63E922D6293C2E1BCC9EBAA422E4E58928792004D477B|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_nob_ambient_m_3.fev|3505|DA3472A6A753A519042A273A90CEAB2B65617B359D7432C8EDCAAED3949EDA61|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_nob_ambient_m_3.fsb|218912|7CD4DE2B8BBFBDDA67B1D0E03AC90F9B51B8F2C6F5FDC7DD8FE86310ECBA659E|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_rica.fev|10269|5496F62081ADFEEB10C0A6408F10569D5CF459E631FAD092832569E892727A51|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_rica.fsb|3821952|99600B3399B6803C7E782397126344A08BC4ED5F0C22007DE656CB63E5FCCF6A|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_supporter_fight.fev|3919|9A15B147DF81E5DFFFB4D82A54ABCF8203D8EDC1833343DF3609854B87C0FFA9|voice
+modules/single player/audio/vo/ru-ru/vo/orz300_supporter_fight.fsb|416992|3230D23E5C1928F948B0D2149EF17369548208A8387CEF3D3A675D70A716EEFD|voice
+modules/single player/audio/vo/ru-ru/vo/orz310_liteshaper.fev|3423|D4D6F9ED374478FD36DB33DA3EF79F83DB1EA1F200D57CC1E88F1F59ACD09A1F|voice
+modules/single player/audio/vo/ru-ru/vo/orz310_liteshaper.fsb|337472|3F3316E25E3E2C254D38185E6DC6F2C25C3FABCA15BAE6FA2130A7C2DD71A95E|voice
+modules/single player/audio/vo/ru-ru/vo/orz310_orta.fev|6253|E2DC4914C79D3C40708B7CF506C7758D37DAA918E15390D9240258C28EBEEC5F|voice
+modules/single player/audio/vo/ru-ru/vo/orz310_orta.fsb|1765536|A57F0A09C19423343A421098FB03BC7E8825D0C75CBBF1B716BEA68ECCCF9339|voice
+modules/single player/audio/vo/ru-ru/vo/orz310_shaper.fev|10557|92CDE3E417ACAE720712D54B7C87720F1CE76105B0EB931C84DF491A318D0A92|voice
+modules/single player/audio/vo/ru-ru/vo/orz310_shaper.fsb|4081792|D1EFAC6CED65CB50B33CAF6CE99F160FB12A012438C646379BC010216125D54E|voice
+modules/single player/audio/vo/ru-ru/vo/orz310_shaperate_f_1.fev|2876|6C8CC929BBBB3A9A18C45778C65D50E63775BB1A56CA10308D84DB7D13E4EFB4|voice
+modules/single player/audio/vo/ru-ru/vo/orz310_shaperate_f_1.fsb|24480|F9B2E2110EAA5719E196373F1F6C62D9657C100E732EFAECAF64966159C7A1B8|voice
+modules/single player/audio/vo/ru-ru/vo/orz310_shaperate_f_2.fev|2876|2F8CAEE79FDFE5D3377B96610584F8379E48D5457B00FDBD5B64695350C6E809|voice
+modules/single player/audio/vo/ru-ru/vo/orz310_shaperate_f_2.fsb|28800|C82D9047160C9BC3708F62C6403F3F470C3760904430D3F06C4B33DA3548DB85|voice
+modules/single player/audio/vo/ru-ru/vo/orz310_shaperate_m_1.fev|2876|4F8A1F992D01CCC60F97189A9F54677BAF7B3DDC36E5D22ACE3931E974F5313B|voice
+modules/single player/audio/vo/ru-ru/vo/orz310_shaperate_m_1.fsb|16800|504D11E48DD33E338E3B69FE945BDB60B56D5FEDD535A1A7880A34D4E3565354|voice
+modules/single player/audio/vo/ru-ru/vo/orz310_shaperate_m_2.fev|2876|FEF51141F8A0AE84C58F6611BBF20C8E7D755010602BAC1A68C3F9C760BC4E03|voice
+modules/single player/audio/vo/ru-ru/vo/orz310_shaperate_m_2.fsb|30464|691401D0E58E1ACB25A7041C9CCE7B1FCC1EDD8B2E9154C62C25B3EC9EB258F3|voice
+modules/single player/audio/vo/ru-ru/vo/orz320_bhelen.fev|17877|E55D62BEB502D327AFBAF3D53B4D9CD45C901071E74F4544A2211F9BEB5A9968|voice
+modules/single player/audio/vo/ru-ru/vo/orz320_bhelen.fsb|7465600|3939E468B2DC9DA263BF6DAC46CE957A4D0B74990AE1F04961F45556751533E8|voice
+modules/single player/audio/vo/ru-ru/vo/orz320_bhelenguard.fev|3179|B797DFC01F8CF50531705EB6E012521A930CD1C3DDF22B97479F5ADC7F30F129|voice
+modules/single player/audio/vo/ru-ru/vo/orz320_bhelenguard.fsb|113440|94B99A2DDE2069AA4B12FE533AF3E0F33B273B21B980D360D3EB6719A83FCE35|voice
+modules/single player/audio/vo/ru-ru/vo/orz320_bhelen_amb_f_1.fev|3492|E05047E3BD0CAEBB878589230C7391376A30EF0AD5BED366341904BC8CF37E96|voice
+modules/single player/audio/vo/ru-ru/vo/orz320_bhelen_amb_f_1.fsb|135904|129E093B488AE2327313DF815282C49FC257E71244AA1345FCD98B5516C6DD43|voice
+modules/single player/audio/vo/ru-ru/vo/orz320_bhelen_amb_f_2.fev|3220|086F0A645EABB7BE72F92E611FC6F6A3D3B6A0BD18120EB78FD2B71B769F9DE3|voice
+modules/single player/audio/vo/ru-ru/vo/orz320_bhelen_amb_f_2.fsb|82272|3FA5E8E53123D305EEAE96F4007BC1F41A32F0CF2531EDF1E14E85B7FE861727|voice
+modules/single player/audio/vo/ru-ru/vo/orz320_bhelen_amb_m_1.fev|3144|D7943AEDB7B36F8FC02743746593873A3A411E16863B5144D6F39EF78B460870|voice
+modules/single player/audio/vo/ru-ru/vo/orz320_bhelen_amb_m_1.fsb|84800|F5FC1AEDA5972F754ED44A64A33563AA87D99508FD31DAE9CA3143347F40DFAF|voice
+modules/single player/audio/vo/ru-ru/vo/orz320_bhelen_amb_m_2.fev|3067|522441B3B2016AC37AED74A72D58645C025FDF5FEE02E28FFA99BD9431D720C2|voice
+modules/single player/audio/vo/ru-ru/vo/orz320_bhelen_amb_m_2.fsb|78720|FDFC963D1E1B755FBD44CCC04932774340EFEE41BCA8BFC59DF680C4DA12ED39|voice
+modules/single player/audio/vo/ru-ru/vo/orz320_bhelen_amb_m_3.fev|3424|A21624EFEF3A4D601A50E85B3888636144977FB2F1BADAA3539ACE55E66EB6D5|voice
+modules/single player/audio/vo/ru-ru/vo/orz320_bhelen_amb_m_3.fsb|137024|F1799B0106EF4F2711C5FF3FCB30AB53947757386607268C9970DFCFCCAF522D|voice
+modules/single player/audio/vo/ru-ru/vo/orz320_litebreakthrough.fev|2888|1B5040D5A7F771AE83985DF9CB949C71B7A1EDC5E68E84A8FAAACF286FB9C119|voice
+modules/single player/audio/vo/ru-ru/vo/orz320_litebreakthrough.fsb|37920|F04EAC8190B66435C7A752220F1D5A9AD5C920C34BB07580F59A658E1FF179D3|voice
+modules/single player/audio/vo/ru-ru/vo/orz320_litedoctor.fev|3423|AA796082E0446A0ECFEA56312430E1BD6EF05A8737A020AF8D2C76D776FDB798|voice
+modules/single player/audio/vo/ru-ru/vo/orz320_litedoctor.fsb|366784|4BC711C9197752E9AAC28021B082FF37920B588DD1AC87B6783811018F0D5166|voice
+modules/single player/audio/vo/ru-ru/vo/orz320_liteguard.fev|2986|4446487401334C27A8B5B5827C81C0093F8A02277FC641C1E125E518AA5C6FFA|voice
+modules/single player/audio/vo/ru-ru/vo/orz320_liteguard.fsb|101920|8F8D65B5CA504003AF054EBEDA537401F1E36D933011CA50B8D6414490B35C34|voice
+modules/single player/audio/vo/ru-ru/vo/orz320_litepatient.fev|2933|A160A2EDF0DD5A4C46056AB830392FA359F805B1842805C9AC19DE39ED90FB2B|voice
+modules/single player/audio/vo/ru-ru/vo/orz320_litepatient.fsb|175040|BB1F2B8718346BC7AA90A4BCB9D00BD13184C317442E493B1257ED52897BE692|voice
+modules/single player/audio/vo/ru-ru/vo/orz320_mother.fev|4397|521168D721AA1044316EDE063634A826B941E8D6DC0798BB2864845A6F902BA6|voice
+modules/single player/audio/vo/ru-ru/vo/orz320_mother.fsb|803200|49EAAF2737B6802A2155E0290DB2AA816C9FF82DFE7CFCE34A7817877E7AD14A|voice
+modules/single player/audio/vo/ru-ru/vo/orz330_butler.fev|2960|3ED8E394C401592F71D11AE18CB95F293725E0F36AFE19DE87C2C366ECBFD5A8|voice
+modules/single player/audio/vo/ru-ru/vo/orz330_butler.fsb|77952|8E763099268F6CB7993D81A8264AA2165A1882050CD6A0716C35BBC74D9FE520|voice
+modules/single player/audio/vo/ru-ru/vo/orz330_dulin.fev|15291|9180A0D042B5557601A75F71C07D3C6A2620A32EB3751A1F1A93DD78CCC91D05|voice
+modules/single player/audio/vo/ru-ru/vo/orz330_dulin.fsb|7832960|C42C075E28A7CE605FDA147B5EEEFDBA17FFBE27C187E5066476381291B9974A|voice
+modules/single player/audio/vo/ru-ru/vo/orz330_harroguard.fev|2984|B85A1CE51276262B949EC4323389A813951B97E5DE6A6DFC97B5D1E4E1408DEF|voice
+modules/single player/audio/vo/ru-ru/vo/orz330_harroguard.fsb|77920|7F0334FB2049BC9DEA4ACC52D064F6122168C7FCB0815DA3B61463483F90B918|voice
+modules/single player/audio/vo/ru-ru/vo/orz330_harrowmont.fev|11537|4DD367F6C6DFD166A5D5FD24D5E103D8D8645AF69F4EF8EDDDD6CC80B1CF5F73|voice
+modules/single player/audio/vo/ru-ru/vo/orz330_harrowmont.fsb|5557344|87A9ED42FDF14858C1DBA1A086B7B9FA10C6778EF0F743722B53698791915539|voice
+modules/single player/audio/vo/ru-ru/vo/orz330_harro_amb_f_1.fev|2943|0C89CE8C9E9FA990455513A37B427470413EE6AA5164EB68D04414B84BF0000D|voice
+modules/single player/audio/vo/ru-ru/vo/orz330_harro_amb_f_1.fsb|39936|6940CA34DF2372476BAA8B694178D6C44D4E275114920FD719690C483428E499|voice
+modules/single player/audio/vo/ru-ru/vo/orz330_harro_amb_f_2.fev|2943|40720D6A205B73D1E9DAD5106D31D244D18CF3C2AE3DB7912C63306B091DD527|voice
+modules/single player/audio/vo/ru-ru/vo/orz330_harro_amb_f_2.fsb|32960|FEC760CE8D8C0444E8BEDF6A9D820DCE7E05D967188B9BF520DEBF0C3200E76E|voice
+modules/single player/audio/vo/ru-ru/vo/orz330_harro_amb_f_3.fev|3010|44E0AE2AE34A95D243B9BBD293AE60F9DD198E07C2EBC996E444B19E6BB999B8|voice
+modules/single player/audio/vo/ru-ru/vo/orz330_harro_amb_f_3.fsb|52736|A29847FB4B2684125B98AC16434996EE11D3819A18E884933F07CA7DD19FC216|voice
+modules/single player/audio/vo/ru-ru/vo/orz330_harro_amb_m_1.fev|3132|AEA82A942055D7E00208FF7CA8004DDD33261AE4C8DEF8798DAB76D9F6814AE9|voice
+modules/single player/audio/vo/ru-ru/vo/orz330_harro_amb_m_1.fsb|78304|C2BD8708CE3C044B8700E2A586216590C3DCD722FE127E6B1C03459380F1CAA6|voice
+modules/single player/audio/vo/ru-ru/vo/orz330_harro_amb_m_2.fev|3077|31919D2357057F1071863B37CCBF7A2D9A29377EBFA968A7CF720CA46FAD0F65|voice
+modules/single player/audio/vo/ru-ru/vo/orz330_harro_amb_m_2.fsb|73664|1C66417E9CBB8CFD523FEB92310F4AF33CEF211B19A59B8D7377296383BD8577|voice
+modules/single player/audio/vo/ru-ru/vo/orz330_tercy.fev|2840|52BC4202CC7096926F7523A5CF5DD2DC170648D136BEEF2FE7237C9E5EBEBE7D|voice
+modules/single player/audio/vo/ru-ru/vo/orz330_tercy.fsb|56160|2D3FE3D2D03F8FF9B3E9075415645810E932341C53A2433ED5FF8FFDD2005E13|voice
+modules/single player/audio/vo/ru-ru/vo/orz340cs_king_is_crowned.fev|2821|FC2ACD6A0C4627BBBD7E45FC314802B9944A8C9D0F397BBDBA635B9E87E1236B|voice
+modules/single player/audio/vo/ru-ru/vo/orz340cs_king_is_crowned.fsb|30144|C2B636B86E817E4603E4C232C3EB78ABE4C58165E4144775646CF23BAF3576D4|voice
+modules/single player/audio/vo/ru-ru/vo/orz340_b_desh_amb_f_1.fev|3424|16EB731F215798EED857FEBA526DFA9E9CFD087909A59A62559C44290CA319CF|voice
+modules/single player/audio/vo/ru-ru/vo/orz340_b_desh_amb_f_1.fsb|112832|D25DB69B806570B9A28D2E517CC1A187294F32177CB60DBFEA626722E9074CB7|voice
+modules/single player/audio/vo/ru-ru/vo/orz340_b_desh_amb_f_2.fev|3560|CAD60C269C040471FACE18E5CA66492C213EC7401757AAB2529943307AF92527|voice
+modules/single player/audio/vo/ru-ru/vo/orz340_b_desh_amb_f_2.fsb|210176|2AFDCE9245B330F01AD69176452652CC559ECFE2AF20BA187E1E04557648CECF|voice
+modules/single player/audio/vo/ru-ru/vo/orz340_b_desh_amb_m_1.fev|3853|93DD9171025A594B9C150536423683A183DA2B02653B2C0782C4D76C1014424F|voice
+modules/single player/audio/vo/ru-ru/vo/orz340_b_desh_amb_m_1.fsb|265504|622D11DDEC00982721167BCCAEDFCB7F9148688019990ED8F7165CC1E0013203|voice
+modules/single player/audio/vo/ru-ru/vo/orz340_b_desh_amb_m_2.fev|4172|622748BEFCBB36352168EF6988FA478410145D34759964C8EA1F463CD8A168AF|voice
+modules/single player/audio/vo/ru-ru/vo/orz340_b_desh_amb_m_2.fsb|322816|82E6104F7E8387E2037BA9020871A88F1F23A51A9366132EDAA3D4B7D30B8DA4|voice
+modules/single player/audio/vo/ru-ru/vo/orz340_guard.fev|2954|DAF645B3052F347F23862171E3AB047987560B616A4132AE591BD885C4279108|voice
+modules/single player/audio/vo/ru-ru/vo/orz340_guard.fsb|107680|7768E107F31FC02EC3FBCFD5E7F45FA3D6C5EF83B0A7DAB269E6089EDAE3962C|voice
+modules/single player/audio/vo/ru-ru/vo/orz340_h_desh_amb_f_1.fev|3220|FED6E57CFBECDCD300B6D68819D9A18B14813A05D401516976D95AEA393EBD4B|voice
+modules/single player/audio/vo/ru-ru/vo/orz340_h_desh_amb_f_1.fsb|92864|6BC9518BCEBBEEDD6AD2E5CB84D9AC6F258E5CFA04A50313FDD31D0A4343F2CF|voice
+modules/single player/audio/vo/ru-ru/vo/orz340_h_desh_amb_f_2.fev|3764|6B4038E5B37C5545CE0E1A5FBCEE3E43285D216FC39FE06A2D10B856BA80848E|voice
+modules/single player/audio/vo/ru-ru/vo/orz340_h_desh_amb_f_2.fsb|270688|78AB7312EDCD15B26D165D0867AD1BA837EC3B3D5EDDD3F7FAD73376E6A14F71|voice
+modules/single player/audio/vo/ru-ru/vo/orz340_h_desh_amb_m_1.fev|3536|5B65F2C07B0453C3968C6A127A03A222B6C7B5E06CAF9DE21E2AA00E1440D210|voice
+modules/single player/audio/vo/ru-ru/vo/orz340_h_desh_amb_m_1.fsb|165984|FBE43FC54678F5E86DB89CDC3F773C0AA5D251B9898192CE088912554BF0F10A|voice
+modules/single player/audio/vo/ru-ru/vo/orz340_h_desh_amb_m_2.fev|3424|D0E8B5ABCC26705339E36396D2D1F75D33D90BDC3CFC199147B3C345F74E1F60|voice
+modules/single player/audio/vo/ru-ru/vo/orz340_h_desh_amb_m_2.fsb|262048|3035DF8FA701D1948C2D2656B7DF72FD3068EC7D2BB601429062B48310F4F50B|voice
+modules/single player/audio/vo/ru-ru/vo/orz340_steward.fev|10068|570BE5B245B75A4B6C4841C24E49D396E81FD1C6371CEE8C0335CC48232C2E79|voice
+modules/single player/audio/vo/ru-ru/vo/orz340_steward.fsb|3259968|1BB1CDFD4F6447E1D64E1D5C5305FB3E80E51EA9B929386C24D02DB32B4269EC|voice
+modules/single player/audio/vo/ru-ru/vo/orz340_vartag.fev|21529|58C3330C2B028F93C1D76CF118ABA6F74C71FAC364CA66B21AF8A2DD44F1BF05|voice
+modules/single player/audio/vo/ru-ru/vo/orz340_vartag.fsb|9056704|A0AC46CA9C957C16F4B64A6A08BCC5A379BEEC5E1803873FC0D185BEB0A1B6CF|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_jarviasupporter.fev|3091|967D51B5281CA5CBDA5D84F6D9645163147DC01C06C4795F4276CEA691385CE5|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_jarviasupporter.fsb|107776|9FE706AA6333B5FCF9EF1E7C51455110C442B401695234E81837C5624D3094DE|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_leske.fev|4932|75FD6DF684CA54CCD067C9E34E9BCB7E0B69666ACBE44B881DF80A9582D44996|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_leske.fsb|1149664|2FA457109160934062E1CEB361348DAC0D44762D1E5187C1F06A7E447462F2A4|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_liteambush.fev|2864|3F69724D632A4F06D1F01900080AFC34D6CED231105C68034145938F3D9C37CC|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_liteambush.fsb|56384|18365C6DF666F88FA9E8F13E7625765007499DB339B41A677C16825049E4C61C|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_litethief.fev|3175|91B84DBEBD2CE1DEDBB38F1ABF768563CEFF39B8CA3867BA971539B6F63DFA88|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_litethief.fsb|253088|BE47928901277D3634A04DACAB263DC83776B47F2C2DD694028F9DC622A443E1|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_nadezda.fev|9443|6918383EAD5C1A8017B3F5D75717942E9385FCDE59A7B0E7E1829BFE3CA2AF12|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_nadezda.fsb|3476000|9576291EF11D2A2A06747B31C013D279113DBEFB351CDA983BC25630A440539D|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_patrol.fev|2786|38300D663E0E61539C35F49BFBBF00BAAEE390E722C760D8A40D042E30751A51|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_patrol.fsb|7808|17A6DC49ABC9854908BA34820AECA1DF18D565CCFF760D62F0DBB89FE98AC8AE|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_rogek.fev|7049|5DD670D930293D49CE91FB0F6D0E6CCB486AF7F6A4D03DAAC0C8B447B7781110|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_rogek.fsb|1850080|935746987F1A749CAA8EC243C1B5ED86F641065D6672A28078BA8D28AB437D40|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_slums_f_1.fev|3427|23CAE884DE3E3073BE94775AC85D96BA69266FF5E9C953BE95D8CAAA641FA3A8|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_slums_f_1.fsb|203808|6F7455637A57CF9B93109FB5291D17C42D357EA1C9CAF69FC95967B0F8676ADC|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_slums_f_2.fev|3599|C87ED481CDD23015F0EDD44324158B64ED665A03BF16D3F503FDCE16AEB23854|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_slums_f_2.fsb|341088|E59B96319F17B23C05265E6572C2FC0EE4F0FB6FFC5082B2118E79461289EB7F|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_slums_f_3.fev|3347|75DBBEBEAD82A7C41DD413AA8E0470997AB212C50ED8E5E59CE3FB33EBCB3318|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_slums_f_3.fsb|143936|AB389CDEF26A852B641086C6CD732B3552E898BEF5EB6C696C5C7F6975E8EC5F|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_slums_m_1.fev|3575|025E48D2241BA3370FC6A3226A57EACCA5BBDCCDAB53D1D3EEFDD8F6BEFF05F5|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_slums_m_1.fsb|282816|6B9205D861A972A5F3967F3A51D52C69DE7FEDC01529A81484D8B1669B6CDACD|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_slums_m_2.fev|3049|153447CEF0D78473ACDED398C32B08C54436EE6D9DFE20CE41279331D475A869|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_slums_m_2.fsb|71520|3E2AC2B6D3264E8AB44DC94A64988C67928B852F65CB2C674F71FA4305D31E28|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_slums_m_3.fev|3914|7819E25E6BA6FFACA805631FB99CCEAF4E7FA13B254886740ECB64ACC4635DAB|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_slums_m_3.fsb|335072|15E9DD7D448B23A5386BA320CB223AAEB0BBA0381BD018FE07A3E3CC1AFA67A9|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_thugs.fev|3021|3C98214F60EC8B24D32ED79FB0EB38F78239467226C55488E9063F7D7B55A394|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_thugs.fsb|123616|62B3EEEB4DC2545C7E2F12294CD52FC6A594F39F1EEEEB446068580DB24C8DBF|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_zerlinda.fev|8537|C8E9BABF08D732F19831AEF7286E65BB1A2FDBBA78FE6B1E491568FEE5285776|voice
+modules/single player/audio/vo/ru-ru/vo/orz400_zerlinda.fsb|2981696|9CA15098B2D1B05A9B8A6962CD31ABDD079B7D9BBE3CAA64184DF34FA4D7B9D5|voice
+modules/single player/audio/vo/ru-ru/vo/orz410_slumsfight.fev|3790|66312411E3AA39FD5FEC3B86D6A0CB98B153D8814244B63B35F62BAE8F026775|voice
+modules/single player/audio/vo/ru-ru/vo/orz410_slumsfight.fsb|573216|24C0DB78D0A02BE21C4D52801156D7D3C489F7BE4E9AEFE72099979DF3DA8C2B|voice
+modules/single player/audio/vo/ru-ru/vo/orz420_alimar.fev|4335|73DB3BDBDE567618D7D01451150E5CEC2814D46D0ACAB7042579DDCE02E2A2D9|voice
+modules/single player/audio/vo/ru-ru/vo/orz420_alimar.fsb|668320|9155EB7659BF5D45B2C0E34C16AFCF0DA4FD5DC0F1020292E28CE40A4D0035D3|voice
+modules/single player/audio/vo/ru-ru/vo/orz510_ambush.fev|3076|C530A92C80BE89DA3361C1EB26EDAC3589B2C812B0EB54F446FA034C389C84F1|voice
+modules/single player/audio/vo/ru-ru/vo/orz510_ambush.fsb|97280|22A543852364E98F6117E6CA607FABD9A477229430BB83A0D52E97254F76A18F|voice
+modules/single player/audio/vo/ru-ru/vo/orz510_legion_1.fev|2852|192274F05A9407F777EAFAADA41B730A406B309ED3B8377617A91972C4651BF7|voice
+modules/single player/audio/vo/ru-ru/vo/orz510_legion_1.fsb|26144|4DB11D05CC98C8255B17B84CA6CB1E45F879C96B4073C1FC049274221825EF9B|voice
+modules/single player/audio/vo/ru-ru/vo/orz510_legion_2.fev|2856|632AD434D3F298FF436FFFF7453C310E552F5E62AE35D0A7AB7FA82B29EA941C|voice
+modules/single player/audio/vo/ru-ru/vo/orz510_legion_2.fsb|9120|D7ED1404C215E1182695AEA60788C908569E43F6C0495DF9FB4FCBF548695C33|voice
+modules/single player/audio/vo/ru-ru/vo/orz510_legion_3.fev|2856|C64A7D89594FC4ED9CA35BA75A5CFD72DD60E05C6D675049B1BEA57570176CF7|voice
+modules/single player/audio/vo/ru-ru/vo/orz510_legion_3.fsb|18464|27175A31D18D2D398E106CAF1164DB1B333E8DF7E1244BC81E58FFD511BE7D6D|voice
+modules/single player/audio/vo/ru-ru/vo/orz520_dacemen_1.fev|2978|5B24887A6CFD0DC299D3634B1A9B8A275CC12A7012D8D63B6C8AD96FA4268593|voice
+modules/single player/audio/vo/ru-ru/vo/orz520_dacemen_1.fsb|42144|519FFAF2D9CCE539C81B2447C1619D6CF8091CF3076146F94B9FF94FC7F73BDD|voice
+modules/single player/audio/vo/ru-ru/vo/orz520_dacemen_2.fev|2986|3C1764A3BDE27258F43CCA0A5A76BE7A67827743048E40F2BA0F44674854C5C3|voice
+modules/single player/audio/vo/ru-ru/vo/orz520_dacemen_2.fsb|40288|43067FC54C2516F67885C19B10FDD303719B2E157EA1C982490096311E63550D|voice
+modules/single player/audio/vo/ru-ru/vo/orz520_dacemen_3.fev|3112|0AC7707D305EEC1A219F03EB13D21F6EAF0C91C7DB8CDC9FC3C0BE0D426A8CFC|voice
+modules/single player/audio/vo/ru-ru/vo/orz520_dacemen_3.fsb|78624|841D7CBA79ABBAF3ABF6F0CD12B065DD6B45235B4FAE606BEA7533D61F10F52F|voice
+modules/single player/audio/vo/ru-ru/vo/orz520_lorddace.fev|4635|BE4AEC9FDA720A44CE9A2987A6394E837BD2A17350B7279712752BB8D0562815|voice
+modules/single player/audio/vo/ru-ru/vo/orz520_lorddace.fsb|704736|A7488B82586F94AEF91279BBA8137C883697D6C18D7E18492EAD13B54AFB7CE4|voice
+modules/single player/audio/vo/ru-ru/vo/orz530_ruck.fev|10122|C08425EE47B56D432B1436D1084A6AF7E29DC1C98E05344CC496CEA580A5ED7B|voice
+modules/single player/audio/vo/ru-ru/vo/orz530_ruck.fsb|3466816|E8ABEA219609D61B9A612DF801A332C7FCB5A24B0173253ADD4966C8607D0AC4|voice
+modules/single player/audio/vo/ru-ru/vo/orz540ip_golem_registry.fev|5598|174E3AF25176CA01D5BEF6CCE039260B65E289C9B602ACEC76BB96646FE622DE|voice
+modules/single player/audio/vo/ru-ru/vo/orz540ip_golem_registry.fsb|252352|F55E06E229376587211047B00AD775E34C0844D5154CFD394EB9C6BFDB56B37F|voice
+modules/single player/audio/vo/ru-ru/vo/orz540_branka.fev|13579|8E65CA319DEC8DE0218B809B2B66A9BF648ADAA2F2D1EACC54D450A8185AB658|voice
+modules/single player/audio/vo/ru-ru/vo/orz540_branka.fsb|2799008|83D0445A76CCCB7968F2FBA695071712C4CA72E65795CA9D5FCA2FDDCB1C58E4|voice
+modules/single player/audio/vo/ru-ru/vo/orz540_caridin.fev|56710|EBBD8C43541400C7F2D60CC6172140EAA050CC2E6B1F352135D5D4EEDAD6D440|voice
+modules/single player/audio/vo/ru-ru/vo/orz540_caridin.fsb|4907424|5E0B00E96BA367602EBAE8CE6203687206FE1B3D96180981BC51C7353F2BA785|voice
+modules/single player/audio/vo/ru-ru/vo/orz550cs_archdemon_marches.fev|2973|E8355B7666090A68FFF01CFAF4616D980E395A23A2CB053DB33AA0FEC23896D8|voice
+modules/single player/audio/vo/ru-ru/vo/orz550cs_archdemon_marches.fsb|42560|AFFACE6ADD4290C509832F65ED89C80E7F9404B8693A996795C61ED6BBF1B36B|voice
+modules/single player/audio/vo/ru-ru/vo/orz550_hespith.fev|12699|DEA8073FA5DF4D313897A2DD50859A5935A79F96A68F17AE6402CC4B2547579D|voice
+modules/single player/audio/vo/ru-ru/vo/orz550_hespith.fsb|1652352|7C0654350A14CC1C87AF2DA96CF5928BA913AB1BC126A97D53B2C4EFA39541EA|voice
+modules/single player/audio/vo/ru-ru/vo/orz550_hespith_amb.fev|12675|F153FF281253628B31ADD765C499901FDF6CE8D62383E96B35240E99251ECD0D|voice
+modules/single player/audio/vo/ru-ru/vo/orz550_hespith_amb.fsb|240704|A3FB41643D9A5A258F401C350860764414F034788AB10FF407ED04E16907AAA5|voice
+modules/single player/audio/vo/ru-ru/vo/orz550_kardol.fev|7031|751377DCF44AFEEDC5B6FA1DD3651C3B8539941335E2EC19684305BB17175D57|voice
+modules/single player/audio/vo/ru-ru/vo/orz550_kardol.fsb|2949824|C7A0C15A64DD8CB7CB0BA4A40320C709C36B6F84048DB3BE06949A71C23F3D51|voice
+modules/single player/audio/vo/ru-ru/vo/party_barks.fev|97991|724D51361D196E6A110BE3AD955A2EFF009BD6F5B75C6AB8F1EC4291A3E144A3|voice
+modules/single player/audio/vo/ru-ru/vo/party_barks.fsb|15316512|6434CAC2EB5CA79543C61D539C68469AF6B50D6FA7436FA5468E639F3680AA1C|voice
+modules/single player/audio/vo/ru-ru/vo/party_camp.fev|31519|C857268B18A0AACEA95CB26141F83934A78A0E07B726689A8A12573BF2314A69|voice
+modules/single player/audio/vo/ru-ru/vo/party_camp.fsb|16154592|986E7E04B919844A4B3C5F5DD088B67BBF182B2FFAA7FA0F98939FA2284CBF1E|voice
+modules/single player/audio/vo/ru-ru/vo/party_events.fev|40630|BCFA246AB4CDD9B489861AA408600FD708ED64E0E32ECE22704D4C58E591CE56|voice
+modules/single player/audio/vo/ru-ru/vo/party_events.fsb|11667680|CD400C4102D01019341DE7D150369451951035CB0A88D62F215A1C0D8E5EE2FB|voice
+modules/single player/audio/vo/ru-ru/vo/party_ran_banter.fev|421952|9E91F7F320BDE4E8850A38FF69A2EA606B9776A77C675AB75F24D89D229EE10C|voice
+modules/single player/audio/vo/ru-ru/vo/party_ran_banter.fsb|62737408|23F08B2C45D8B50FE0B1B56A1AF3CDCD31C09AF7C55A81F1A4ADA2199AA1FCF8|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_ash_warrior.fev|6725|0422001899FFCAFE0536D052AC598623A385E91B572EFC627E129F617E992602|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_ash_warrior.fsb|1669728|A6DBB7020FC7A080AE7C4AFC47DA2653510B0F3D9F23EAC74B4F96A4CA0CB278|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_ash_warrior_1.fev|3144|A6974BC22E8777EF398FB2AA74F413D33AB9DA8A30F8AAE712470E305CFF571C|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_ash_warrior_1.fsb|87232|6592E0B970616DC84B5EECE75D9F4674C246AD9DF9E9C1251BE5C2D45DBF0180|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_ash_warrior_2.fev|2943|28EB8FEEE2E35631615EC08779A7D973A8F4E7AD0DA09A4FD4DDE4F8F6BAF623|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_ash_warrior_2.fsb|33216|F2D4068775CE894A8A9CEBB515ADD155124D95F626132FB058E3B7B863879BC0|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_ash_warrior_3.fev|3144|16C01F51169BDEA8D21AE36ED3E0E9DE244479F17CD9F88FA5B789694B4FEDCE|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_ash_warrior_3.fsb|131616|CD3998C48B49783B62EF62EAA95CB8ED803A6FA9E8FC9B8123BD833E7D63E6AA|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_audience.fev|2794|B48407A4C6A5C23CD3E2BF66826AB766110E1629761D9E9C086C372005DCD9B1|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_audience.fsb|9024|2EE1D356553405C41EF4F1276DF63F4EF80360B6D472F4E89D5F28080F3AA8E5|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_audience1.fev|2797|C70BE6F81B71ED7DAF6463A16668D03BDA8BE4E0BF614D12F3D957952FABE962|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_audience1.fsb|11168|10769CA3ABE573576BC235C887CE3731510DF0BD63DBDD79CF2A9356AE0703E6|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_audience2.fev|2797|04FB07103B7D69E9542F41C8E235ED0F2E39BED39F2838093A08CBFEED112CC9|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_audience2.fsb|7328|B778DB3AB6FBAC27F7EA021D7FF7D504BB2ECF704475C7FB3641D5ECBDDF56A0|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_berserk2.fev|2972|B9E95E5C631F62A4221AD509321D31049D1CDBADA2BCEE43ABA028B74EB3E5B0|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_berserk2.fsb|61376|D29B674E19832F6590955A9224ED5F5C6600FB97AC98D027852D9D492C2478B8|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_cailan.fev|13055|8B04F2A07E37869BD84A67D1E6BF4306DA627C87FA101A1696CF22127A8E8091|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_cailan.fsb|4265536|43D4C725C5CD4B84D3B1007E540238DCFCDEC883BEB79A2DDB01055D04F05664|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_cleric.fev|3815|04BEE5A42B2A70B12D3B1D0EB359596B3DAA87A432E67A0124C9AF8E76A4260B|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_cleric.fsb|574688|14FD773F4398CCFDD57949F5E3609D75F133E9171DD298AE1D458618C893D9D0|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_daveth.fev|6211|120872D368193F026ADFF140ED7F217C6F157A6110CD5F08B3F517909809E1A2|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_daveth.fsb|1516768|9F1ED48F9420BA804473FDA048AF8EBC1662A3A561E916EA55B6905F6FE66C62|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_duncan.fev|15062|AD70F18CB17152DEF944A91EB7DCF8E6756A1CC72A9A78940A0FD4866E98E456|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_duncan.fsb|4862208|9C76C6622669CE36C10B33EAE880D42EA0D3DF49944D3FEFB31531667B474139|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_elf_messenger.fev|5161|99C6151A0FFA1DF18038ABB396EAC60FF54A3C9BE1527AA4AFF404EE26B8FA2F|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_elf_messenger.fsb|1033088|72E195C9D180385D0AFCD6B4537EBC2AF08439308010629EA454E187F88F9EF6|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_elf_servant_female.fev|3184|6B36B23C9A83E91C9BE99EC62A565E311F744C842E80AC9628C47C37EEEE9B01|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_elf_servant_female.fsb|77664|941731F3633362AB631DE423BAFBB9A3EF4E508433372FDC896B72E7D313B40D|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_elf_servant_female_1.fev|2978|4095742CDEE1632050B234E35EEFB05762A5576E5308B28CE38DF722CF3A4F0B|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_elf_servant_female_1.fsb|35360|375F7D010CCD39E9FCFDD98A3CFC205BFB45CEDC0A36742794F2275F283F83C2|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_elf_servant_female_2.fev|3200|EAA62B0DBBB115CBC4228FF06C1B1D7A8FC6588EF794FD1306B99A0433C5D703|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_elf_servant_female_2.fsb|72832|141DD6087F26F5875EDD28041939718B4B2BCCEB5FD08B2DEACAA5A09D9DCFA0|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_elf_servant_male.fev|3448|0F3E496A152F3528ED0B6A5A1E7C69F4B2CB9026F9B3FE69263353A705033D91|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_elf_servant_male.fsb|150976|BC2D80AAEF6F50728AFBCB00C1FF7D110394F1C08CB8C1BC1099442128436DD9|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_elf_servant_male_1.fev|2968|7B7F99C842D6F4B2F4C7C3642AE721B559E8227BD7556538B1C215A0A3034C62|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_elf_servant_male_1.fsb|37984|845AE285938DC52A2A7415B46AC475B73EF4D770DCE7158F9ABA3E544E06DFCD|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_elf_servant_male_2.fev|3256|2E44BE4C40410E7E757CDF95D25CA9400FF36F2F107AADE5ABF5A79E76D3B6DE|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_elf_servant_male_2.fsb|58016|2AE9477D6D2DC274F17CD881D7BEC516C95A80680CE13EA9467706D4B94C1D6D|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_evangelist.fev|4016|205558BDFC1D32F2193EAAF62A5B05DCA9E9C366431B42F4D5F926C35CA2B472|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_evangelist.fsb|834656|83A45343C6F950F7875DD1FAF497277B613B42177B87879408CE7A41FFC57CD2|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_gentle.fev|4711|A8DCB0AFE0BF2F9ECC9B83997FA6CC7B3482C505DA17321377CDA4D6D4FFC2EF|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_gentle.fsb|1224832|94F2A37E0838D3BBF5F51ECB014F4DE21C801F67B9C5B71E4A5B5104C3B7FBD6|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_guard.fev|4248|0ADC02AB5AB91D5EDD736AD8180BC837C2EFB9633C3D9037B9A535B5DB1C1409|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_guard.fsb|718048|DA6E00CE91DB48F47CFDC104C1DEDCB30D0A5FD08E85F8A78E753104F969AA7D|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_joining_ritual.fev|8421|BFFFDB156BB336DD4AC84B0A89BDE30BDE446FEDFBFC4F1412374749ABB14703|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_joining_ritual.fsb|143040|96E5696C0A82901E5F91BE962E651261363991465FD7F06E4FA0022B1BC11691|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_jory.fev|7209|729EDAC31F6C1E8BB129BB79F21265D4050445E8C77062EAECD28E54E28325F5|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_jory.fsb|2007904|52AEC56BF704006A4556BE35AAC734664A337E0328788D0872B3EDA35E6619E6|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_knight.fev|3448|62B5354E366BD56C8F868C6CC628E9D6899AD9469F20374841028C6C4C9631E4|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_knight.fsb|268736|0A67F0A8ABF74DDE59BB92913DD4EE39E00C8D9D616A5B08FE0CBE32396D5CD6|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_knight_fem.fev|3440|3E3AB8019EF57FF0F574B82015C5B2DCA69A719BBAF8AE8A87B5BE47A5AE9FBD|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_knight_fem.fsb|239328|52393872B0AD6DFAEB610095FC6E5EED77920CB4D9779D0F48DAF1C87CFECC0E|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_knight_stealing.fev|3229|8843708786C1E704FE8EFD08D90F1C0FD4A4FB1358D5D15B3E646409DB2DBE18|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_knight_stealing.fsb|146784|292E6A9400A33E556286EC6AB92CEBD754A0E84C3814F0982754159202FDF177|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_loghain.fev|4343|2A33C001E05EB91074E985DBF6817C8DACE16D3D34A71B4069E7E8ABC41ED917|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_loghain.fsb|790816|386C8F41B0C7AE96682A93A7BCC0179D1F0A3E92FA5098BA8E7787F5DCD04290|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_nurse.fev|2844|2EB0FA397DA8EB4ABD60A44763F7A1F44F913E0E0DA9F0B83186226FEEF7A70E|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_nurse.fsb|71040|28840AF7BF8E0DA6FBE7A9E761A4F0C5BFA600EF3EA105665661A9708DAB345F|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_officer.fev|3035|CD6B4FF0D6B0D7AC6A7A12A6F421B83390FEE944253F09EAD1816E542859670D|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_officer.fsb|117632|6471DA3C0D9C83FD54A232403564CA273B7C4D5EAD55DACAE4B1E5F15E429300|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_officer_fem.fev|3258|0330D70370D54AD8616C838AB4C273DD3DFB5C5866980DBB1D00DD8736DB2369|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_officer_fem.fsb|197568|638BCF77A6D430FF5ED0110FEC02DDA58A8A08F9EFAFFD24ED563816CBB4263F|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_priestess_praying.fev|3176|9EC1E8A327C34DBE48AF28EE2CC2E95881F3B56463B75F61B1C302FC45E89D86|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_priestess_praying.fsb|155872|989E108C9FA1055E44F539871419A38E472D97C0605F5C03E67E7D52E28E2D91|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_prisoner.fev|5005|62B01CA180EC7FD3A7AE43F92ACA38E653AA79EDA8E9DEF4F37705B79A6B0399|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_prisoner.fsb|1309760|970FEC24ECC9C20972364D9A1FA7AEB90A0E9EB6F21E438398148F9097A1C80E|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_quarter.fev|3993|B607172820556A6E402C8E71D34457C334A3287610063636763068926151BF41|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_quarter.fsb|537152|FCADA9E37057F2112491DD729C2EE50C25F0C64938C22A963C94E53896E3ED2C|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_sergeant.fev|3724|CC4353139FF93FDFB05E3AC2D11C0F69949A1F56F8972BF62D88E778E43832D9|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_sergeant.fsb|431488|B1BB926DE801A6B3BB37EF9096A774174863B54DA96A292D62B9D7D1854BBB48|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier.fev|2911|5711ABCBE98EDB6B8E6DC7654748BC32CA553608558F0966534A902F45C753B2|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier.fsb|33920|2F4773F33AF76D2F340C6785479C2B7E1EDD7C357D492B6302F353C96F964CBF|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_1.fev|2923|3C28A372F3F93D53C4F8C547CB8C835F5B89D1487D9D2E58C97A2607E67E02B8|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_1.fsb|27648|9E88F20F857EB88E751EFEC2D2684B0D0D29FC9F00A59DEAA3384E1A24D25B03|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_2.fev|2923|4CA63926D13E6D07E44BD3803C119015120B03476322A8AC3F73A0F40D95955F|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_2.fsb|19040|47076EC3255407E96AD04E791FD57C78186C4ADEC7AB29673345AB093947C30C|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_3.fev|3049|D95B43268F9AA5291B0C8C0BB1F41E716B5A2B5EE193ADD590B62B5DD7E7CDA6|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_3.fsb|59072|784797F526AE5C629BCCA692C16D3389A58A41F182269EC3340BA0297A938126|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_battle_gate.fev|2969|FA44B9C1960F4838281D3C7D9230465004EB710E2BDF9B2B05E64CB6BCAD4DC7|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_battle_gate.fsb|65824|06F04B0DD12CEFBA450EFAA7E30FBA0370107739DF2DC1D78DA631F783C987F8|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_bridge.fev|4291|A2DC87C34BCB1C3B945F26D2B5BE55E5EA78BA9CBA63F1D60CE842788F46E1AD|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_bridge.fsb|583616|E86BB4C96A558A2E834D1569721A1CC2F51756BFC710FB86664FF978AA9BA3C8|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_chatting.fev|3518|C810BAFA42853F9F9B922D44783923E83D0F86537C5AB44920BF81420CB69C9B|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_chatting.fsb|251840|1CD285F5DA9E03E3A41C5FB6986330FDAAE9B18AF6CF1391E3BBFE321B785C5D|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_complain.fev|3308|B3EFCD8775C02F5DFA61C44A7C99B9E3DEE6A40A745C928809551D78B88FC407|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_complain.fsb|122720|1F5D21F6552E00248332FF41E0E28988F4C4F4909462625236D9A52C23372C47|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_dying.fev|4370|A82D854052A5884994CAA74C5057D2492AB9D781E5D332E8995AE9FD385D93CB|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_dying.fsb|307040|F8F6AE601F986EC23D05F2B4B2DC95DEEC097A530809436A3B756218373F7D2C|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_elf_female.fev|2968|2515371F11615D7A8FB71294EBA0FDF89B21991E74EDA330B146D5249A3F379D|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_elf_female.fsb|18528|847173E38F6B7DB90073A7922E7119E2AABB7CB81473234ED40787C37CD98DBE|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_elf_male.fev|2958|34C2E13D7E9740937251F9A0C0312F278E3823616F19AE077D05CC936B679DF5|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_elf_male.fsb|40416|746E42D44F7197E67FF35DDDD0C45DC8ACE155FF994B75DA2A31462A6CFF414E|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_fearful.fev|3436|966CA06442B2CD77D6A7AB54D28AEAD6587843C6CFABA6E29B367BAF97380E49|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_fearful.fsb|174496|F372E0A1B9CFF66511A50F022D01235778C189D002945F4544BCC76C53E7E78D|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_fem.fev|2868|9D69B99B31446BA2F8DA208824F3D531D83905E742739B8A500C18DB453E2132|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_fem.fsb|16800|0D6DB2A5E59FE29CF531BBA916877F7D57BC896DE7556F9C22370AB4995CC947|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_gossip.fev|4036|65B843F6D41A9F348807C83B6F08769B8649426165EF4E7EDD0EB2F98DA83E00|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_gossip.fsb|428928|716504FD9AE214B2F5A9034D7C52FE43A77EDCAA6EA18C21BDA2B976D3DEDCC2|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_join.fev|2860|5CA324612F586F2B2E7D7D0561A4A417D9B3D8C0A15101FEA933D2937090077B|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_join.fsb|18240|45FF802A4DEEE5709BC8B2E983911AF3CC29B199AA2DF717F0EAE81E3BA4D2CE|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_king.fev|3630|B3E29D3DEA8EF47B228C1461B3FDE8B0303EA28EADD277DFD8DE9FC2162488C1|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_king.fsb|349088|DA34FF4992BBE3CF0D0D2B2BFDBB7D0FA2285D639C682C5B21DB416CB98BE5A1|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_loghain.fev|3619|F760ACBFAD1E8A855D610DA4F1D7C1A22CAACD40A03E26D19C5B650BF04621FA|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_loghain.fsb|413536|56E3D488FE34D144E5826D5E971A03EE6ABF056E7910D7D881F4EFB5EF170A7E|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_panicked.fev|4201|68D18DCBC79FADE442506E8EFC977F6FD359921C68809A13416EF639F485B0EA|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_panicked.fsb|487648|B95376112F09C0AF1923C58CBB641DD4645DA6C48B77F1F3F1C5F7900BBFA196|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_road.fev|2934|B061179391FB609423318E5A3DD2D99B1C0F7E45E2581AD293DE3B9CDD452122|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_road.fsb|77376|CCA733C8A03C3C927A1E4724EB0FE8791E4ACDB3CBC1C543B4A1975027C3394E|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_wilds_gate.fev|3942|DC8DAA2331C978C50EE448C91A5B9B0118EDDC5557CB51226205A3AD5688754F|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_soldier_wilds_gate.fsb|532192|28E582B3E951B27F305E0A2F7F9D3597B65512BF0536A54DE861B67C1CB0C33C|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_templar.fev|2911|7BCA1A20016E4C49883EE43B8025A5EC692EB481AE3652CC6D7CBD967411FF7C|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_templar.fsb|35584|A50A6FBEDF3C5EFD46D2C0FE7813A3FE5EA31EDB92619A4968FB0C7FEC925BE9|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_templar_1.fev|3161|76DDF5E738955A0BEB9D6A4B51572C110C8D6725AD6B65A5942EB308F3537384|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_templar_1.fsb|194816|FBB533053A7B0D03EF9B461131F85BED93E1A337893E8CB66F789DF4C6D31E0E|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_vet.fev|7230|25ABC6F42B052AE13039B674766B5333F983D916EA3712CE1676453990C2C0C1|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_vet.fsb|2403584|67D57456C97BC4031FC2E0F5993AE8124CF6FDB66D487404903EAAC26F605B96|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_wounded.fev|3157|8DDD08E3F6C7DF0735B5A382EE2AB836041D324627E14A40B3464D464454FA04|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_wounded.fsb|64992|F068A7CCF29C8A4AF9255FC43C25E2F7247C047F577F63270103C170D2EFE52B|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_wynne.fev|6416|6C58D933C5E3F6B1CBCD10B79F11F791A28ADECD394794669167687F67690255|voice
+modules/single player/audio/vo/ru-ru/vo/pre100_wynne.fsb|1484608|98AD9C795BEF3592DF663223A11D3240D342A046583DA3A9D2A289698C516553|voice
+modules/single player/audio/vo/ru-ru/vo/pre200_dying.fev|4332|D44079F95F21C980DFDA996D6824C97CBC34ABA4F5602E8AAA1A0D2A61818D99|voice
+modules/single player/audio/vo/ru-ru/vo/pre200_dying.fsb|275136|17FD5C1B8B62A654312181D9ECA7DBEEDC9A6B6CF006CDA91D83E39ED07013BC|voice
+modules/single player/audio/vo/ru-ru/vo/pre200_morrigan_intro.fev|4417|8BDB5CEF915601753CB110E29BCC9A891EEDCE2C327338037ACA37401039ED27|voice
+modules/single player/audio/vo/ru-ru/vo/pre200_morrigan_intro.fsb|98240|1552F9687A8F1C644C556041B9634445E2CD5E4AC211E975C5FD754FDAD9EF17|voice
+modules/single player/audio/vo/ru-ru/vo/pre210_flemeth.fev|9790|700ADEA417FB08BB284C0B6471433892ED4FEB462FD5D9922B34EAC1438953F0|voice
+modules/single player/audio/vo/ru-ru/vo/pre210_flemeth.fsb|4351904|27620974EBC6423DC46A510441A4986A46F4B3737BBAD782731FB170F23C319E|voice
+modules/single player/audio/vo/ru-ru/vo/pre440_betrayal.fev|5579|78D487FDA8F3872238B5977821797E1F41AB1EFA819598086E4A545444291159|voice
+modules/single player/audio/vo/ru-ru/vo/pre440_betrayal.fsb|79712|E1A7FF66B4F5E80E235EFF646F2851F3D3EF381CA9CE7E0CEB0B2CDB147D0CBC|voice
+modules/single player/audio/vo/ru-ru/vo/pre_cailan_charge.fev|5497|6E42D74397DA01212119B1C07C017BD90BC04ED22FC1933E69D450B6AD33DCC1|voice
+modules/single player/audio/vo/ru-ru/vo/pre_cailan_charge.fsb|38144|D963266CAC62D21ABD629A83D779B8EE95E38ABCB9A0FD754909A67142581883|voice
+modules/single player/audio/vo/ru-ru/vo/pre_intro.fev|5413|DD0839CEDF99D4D8BC855DC09D3E80473D779D69FAF7CA22BD01B202B442F495|voice
+modules/single player/audio/vo/ru-ru/vo/pre_intro.fsb|188992|5FA139E6B4534D0B82867642B5A1BBA5C9DABF40A67F976A4DF858936A31D435|voice
+modules/single player/audio/vo/ru-ru/vo/ran401_zevran_cutscene.fev|2815|0B42C4AC1414C7BBF7B6D4FD3D022705A33D6A10F2ECCCD0DD65B847A6DAE912|voice
+modules/single player/audio/vo/ru-ru/vo/ran401_zevran_cutscene.fsb|9248|E98F6BABC9AECE7D00240D066782B738D66675842FDFC5F35702875B1FAC80AE|voice
+modules/single player/audio/vo/ru-ru/vo/r_egg_axe_in_stone.fev|4038|BF09B7D73DEE7EABCD8B4C85B00DDE852450A2E0087F53351A9B08EF457E1FAC|voice
+modules/single player/audio/vo/ru-ru/vo/r_egg_axe_in_stone.fsb|321568|F2C5C228A51ED3EB5E29708D37E8F51F9F51BEA245D167613502314D14556A1D|voice
+modules/single player/audio/vo/ru-ru/vo/r_egg_gaider.fev|3198|68D1DF3F75BCC122F2570F8736CA4FDDFE3ACABCCE8CF7722ABF3E88A8F33411|voice
+modules/single player/audio/vo/ru-ru/vo/r_egg_gaider.fsb|162272|B3E81DF726B4DA2A7F9253D74DEF805BA2EBE02E75018986F6CC183EAAE2F5CE|voice
+modules/single player/audio/vo/ru-ru/vo/r_egg_kent.fev|2893|1E45988A2206CA79A1814B16DB2DB8921F2592668F99507B1A74E4D4A4F8224A|voice
+modules/single player/audio/vo/ru-ru/vo/r_egg_kent.fsb|76640|C70EEB0EEFD99CF8FA4A646C6D1ED5FB00EF0CEAECEB34543B7AD5742EA1A59A|voice
+modules/single player/audio/vo/ru-ru/vo/r_egg_scholars.fev|3462|DFBD779F6C919AD577747393DD8836301259041D4BB745469949E75A44FC23FE|voice
+modules/single player/audio/vo/ru-ru/vo/r_egg_scholars.fsb|253376|0E9AE33DB16F9BDAC69E0114866B23A6B778E48E5A77398203E440D1D2A80CC7|voice
+modules/single player/audio/vo/ru-ru/vo/r_for_elves.fev|2939|5D039668AD1AE41D66EC1A7F0D88B1EC990EF443D84194254A744145DAA5433E|voice
+modules/single player/audio/vo/ru-ru/vo/r_for_elves.fsb|71936|AAED89163A07172AD7AE6ACAA9784356803DF58A6C560A10B73444E68C748A92|voice
+modules/single player/audio/vo/ru-ru/vo/r_for_werewolf.fev|2852|AA012ECE358A91ED1F3253157F62616FB7B4CB93E87B1DFEABA302BC6F1AF624|voice
+modules/single player/audio/vo/ru-ru/vo/r_for_werewolf.fsb|68896|F29EEAAED55959550498DF380D6FA6E383E01252B4AB4BEBCAFE9F30D2D0525D|voice
+modules/single player/audio/vo/ru-ru/vo/r_hwy_allied_army.fev|2992|91D3A1B8445E7D508C2091C99A31A688A6EA825F08A34D181BEF33DA14D54EC6|voice
+modules/single player/audio/vo/ru-ru/vo/r_hwy_allied_army.fsb|90144|A5F64957AF51CA93AB3AD573BF5E8153A248D6CDE2C14F0F44A1E4DAFCC47E24|voice
+modules/single player/audio/vo/ru-ru/vo/r_hwy_allied_mages.fev|2998|DBF6B016EA11C2605816E10B8B488B8CB7C2B2AA34E7F0E133D4CB708F71EC65|voice
+modules/single player/audio/vo/ru-ru/vo/r_hwy_allied_mages.fsb|70016|7F9513DA3C042301C3EC6393E25F1D3EA046DA76EED7B5F8FB23EDC93E086395|voice
+modules/single player/audio/vo/ru-ru/vo/r_hwy_allies_apprentice.fev|2958|BFFA2F77DF5EAC4E66B37FB62450113D96E287E3FE1853CE97D176BF43AE2CA1|voice
+modules/single player/audio/vo/ru-ru/vo/r_hwy_allies_apprentice.fsb|58848|3C4D8085EFE57B94E8BF59328719EA313AACBE9CB8EE4A8B8D797A1C64893842|voice
+modules/single player/audio/vo/ru-ru/vo/r_hwy_allies_refugee.fev|2809|2B7CF0C3E385178CE7952891CB795ADEF500E765B8BF2AB36F2B55453285ABA2|voice
+modules/single player/audio/vo/ru-ru/vo/r_hwy_allies_refugee.fsb|19328|85018C57E11241BA0C29EDAE0407FA18533F9F61F66D53A9C29C3742AFF52368|voice
+modules/single player/audio/vo/ru-ru/vo/r_hwy_allies_refugee_boy.fev|2821|7E3D554E5AA21DB117DBD69C48EB3D6344D550D58D5CAA9D12ABC038D0271EF2|voice
+modules/single player/audio/vo/ru-ru/vo/r_hwy_allies_refugee_boy.fsb|5408|DCB9DB7FD8869C45775FB322D47940A510E6BFFB8B485A087AFFCFC75EA601F2|voice
+modules/single player/audio/vo/ru-ru/vo/r_hwy_allies_refugee_female.fev|2830|7DD6EDA028D6B63E9062EC6DCCD1E56A478BABAA3A9F7E59D1BCF208D7035F51|voice
+modules/single player/audio/vo/ru-ru/vo/r_hwy_allies_refugee_female.fsb|10208|A980767C9D8AD0F3DA71269B424299A1E02D4AAB300708D1E29FB7694E3B7CBE|voice
+modules/single player/audio/vo/ru-ru/vo/r_hwy_ambush_bandits.fev|3194|07ABA6B63EAF6C3A58A758FAB8869CE014E76DD5ADEA8DFD0FE6AFC0E82205A9|voice
+modules/single player/audio/vo/ru-ru/vo/r_hwy_ambush_bandits.fsb|80608|1B147BA47693B197CD2456D3DFC4B1106741D83EB837E2DF24D67BCAC9D2FFF6|voice
+modules/single player/audio/vo/ru-ru/vo/r_hwy_civil_war.fev|3025|AC5D7ACF54A4C5FFA1F1F5E58756852C637122465D1DF8BE8F04B8AD4240036F|voice
+modules/single player/audio/vo/ru-ru/vo/r_hwy_civil_war.fsb|103424|FDD697E9BA6F49EE2A3592C890C5A351F72469A797769A6393CDF09B31FA5020|voice
+modules/single player/audio/vo/ru-ru/vo/r_hwy_templars.fev|2852|70A33493EBF57956A1AFD047C902531274C416E0A0511588E5183141DED655D0|voice
+modules/single player/audio/vo/ru-ru/vo/r_hwy_templars.fsb|39360|DF4132C6A41CCFF9C0346930B7E47B1F7986C5584B670CE1C9A41868FBB7929D|voice
+modules/single player/audio/vo/ru-ru/vo/r_mnt_dwarf_merchant.fev|3010|4BD6886C36C2F0D95F624D6C47B98FEC83FFE5BB0172FC1182EA53254FF82B68|voice
+modules/single player/audio/vo/ru-ru/vo/r_mnt_dwarf_merchant.fsb|100480|C251DC7CA6E7B1D70E8F78DB67E81454C69D2E416DCD29DE13630F223BCD34CB|voice
+modules/single player/audio/vo/ru-ru/vo/r_mnt_dwarf_rebels.fev|3046|8D054B325FF00A560BB95DE60DCA8FA8F4BCB889CE274453EB09351BE4F161DA|voice
+modules/single player/audio/vo/ru-ru/vo/r_mnt_dwarf_rebels.fsb|55936|0975C2210E80506054CED78A9D61C18E3ECC813093069A7381C68A1DBA9C3575|voice
+modules/single player/audio/vo/ru-ru/vo/r_pln_jowan.fev|3229|C11A1850E0C0A2C4DDCCDD9BBFD8993D97C434D18ECECD8E88110AD072B8A7B0|voice
+modules/single player/audio/vo/ru-ru/vo/r_pln_jowan.fsb|147008|9509DFCA7B34BA83CF7E5563FD9D0A3D108ED2A69131D6F48742209251094E83|voice
+modules/single player/audio/vo/ru-ru/vo/r_pln_jowan_ref.fev|2794|C73A98E11BD80C168660DBF265FF68B2CC69DD6CDDE435B54E096E391A55656E|voice
+modules/single player/audio/vo/ru-ru/vo/r_pln_jowan_ref.fsb|11904|3687B5BB90A574F05FD81151C2A5BBD8F3885B91EFF15F531D2F94C3EF2A4ABE|voice
+modules/single player/audio/vo/ru-ru/vo/r_pln_jowan_ref_female.fev|2815|12B2FEFAEC8555DB5554D6455559D6ACB51FB53E02A0B7A743E6B5F90B22198A|voice
+modules/single player/audio/vo/ru-ru/vo/r_pln_jowan_ref_female.fsb|17408|17EF801F22EFA9D9EDE5409555FE791957CB655BDD38AF58388214573C6A41D4|voice
+modules/single player/audio/vo/ru-ru/vo/r_steal_ntb_melora.fev|2998|59A270FEA2E39F5AD3223F0EDB5BE7F5A580D18391F6CE1EFA3B751DEF31ED48|voice
+modules/single player/audio/vo/ru-ru/vo/r_steal_ntb_melora.fsb|53216|E45B81FF73E39E052E04D45801C4143CC7A10929D03050870C701182A631DDCD|voice
+modules/single player/audio/vo/ru-ru/vo/r_steal_templars.fev|3679|B8F621A885B1EAD64ED409E194C06175328CEDBA4389F54FF5B50E6833D91657|voice
+modules/single player/audio/vo/ru-ru/vo/r_steal_templars.fsb|359648|6DA3AE88AB2E6C67D25990C7DC28D278B0AA2F614F0D80D247FEDC5A900072FD|voice
+modules/single player/audio/vo/ru-ru/vo/ss_adalbo.fev|3560|624111482DC76F9724C452D4AF2DDB6D11D52224CF567970F11C651127A2C9C3|voice
+modules/single player/audio/vo/ru-ru/vo/ss_adalbo.fsb|138624|80995D78C9E66EE1F11977D83C52ED9595B461CFA4AB7A172B26C1F85C7C95C0|voice
+modules/single player/audio/vo/ru-ru/vo/ss_adalhelmi.fev|4909|71099CA7A1275BE709F074BBF398808C20095824E5EFFE79D21AB9FC46B28415|voice
+modules/single player/audio/vo/ru-ru/vo/ss_adalhelmi.fsb|331168|6D038880F30A2BAECB8045909419F702386FD8B431AFC37AE1916B15478E9728|voice
+modules/single player/audio/vo/ru-ru/vo/ss_allerbemot.fev|4828|6A44AF5109C0AA47B025312A1B29A1802C03D9CB6F438824AA1A544C09AAE89D|voice
+modules/single player/audio/vo/ru-ru/vo/ss_allerbemot.fsb|241984|F36CE8563EC93D9F098099C5951607E03CB0D6169A2E35BB568943769D74A0F7|voice
+modules/single player/audio/vo/ru-ru/vo/ss_allied_refugee.fev|3696|E5F0CC1611B4DFD69F32F2E8CC3FA4EC0DC1E0756420A3FD45D7CEDA51210320|voice
+modules/single player/audio/vo/ru-ru/vo/ss_allied_refugee.fsb|65472|8F832773A43019344363300768DEDDCE7BEDA5FF6F173681132A4C49961354B7|voice
+modules/single player/audio/vo/ru-ru/vo/ss_ash_warrior_f_1.fev|5078|44ED662A9C6EFF76628ABF5B3D2B3B6754E9723FDB3D2689647E18F1A28B9612|voice
+modules/single player/audio/vo/ru-ru/vo/ss_ash_warrior_f_1.fsb|200000|BC005DB00B4C0C0F191734FAC2A60AA7B16D8C630F0BAACFEB3E95362542F6B1|voice
+modules/single player/audio/vo/ru-ru/vo/ss_ash_warrior_m_1.fev|5143|99EC3EC19F22E5864887BFFA504EAEFA1A15B0C5A58C0CD0C77A79BDBCDBCC41|voice
+modules/single player/audio/vo/ru-ru/vo/ss_ash_warrior_m_1.fsb|235872|D07D57BA0C12832E001B35D1570EE0F491A0FC0C115FF999024A7D5954BBC989|voice
+modules/single player/audio/vo/ru-ru/vo/ss_ash_warrior_m_2.fev|5208|4733653509EB7595980961285BF1F4CF29223A59CBDFBB2BD1A87F93A86FB2BA|voice
+modules/single player/audio/vo/ru-ru/vo/ss_ash_warrior_m_2.fsb|274592|22FA1BEDF5EC68A2C85B8D8F1D2D709329E2D546CE2437DCDB949D80A111A7C7|voice
+modules/single player/audio/vo/ru-ru/vo/ss_ash_warrior_m_3.fev|5143|F078E0F98ABBCB1A7CA543209EBD9D5A45FD8C8DF20ED0449EEB051034DF50A5|voice
+modules/single player/audio/vo/ru-ru/vo/ss_ash_warrior_m_3.fsb|216160|1E62BFD866D974B4D1004E0F5BA7216183518FE9B9BEAF1F5C63360C158C2F18|voice
+modules/single player/audio/vo/ru-ru/vo/ss_axe_villager_1.fev|3696|A4FB2CFF4511D255CE296051FCB399F2EC4323A22B056B594F6D93605DC36368|voice
+modules/single player/audio/vo/ru-ru/vo/ss_axe_villager_1.fsb|107680|AC05AED8CF835F8ECF91BAF0F2945170F53B6CD0B80755E274C2296281CB2C5D|voice
+modules/single player/audio/vo/ru-ru/vo/ss_bodahn_gossip_man.fev|3747|84C2EA7DDD3A5CA391351EC3819CE13520EC10EA99942B4BB9394A64C8867CA7|voice
+modules/single player/audio/vo/ru-ru/vo/ss_bodahn_gossip_man.fsb|129056|380E5D1353EE1530020A52CBA65EBBDA79E60A18B11A4525FB4AFE71AC40CB8F|voice
+modules/single player/audio/vo/ru-ru/vo/ss_craftsman_1.fev|3706|31D341E8386357A6F4DE3C5F3E992D70C8C4E455418B835DFCBBD818D4D5BD59|voice
+modules/single player/audio/vo/ru-ru/vo/ss_craftsman_1.fsb|143744|585DB7E799E22B34F0C583C7816D672303D9961E69A1A913628502CE0400F9F4|voice
+modules/single player/audio/vo/ru-ru/vo/ss_craftsman_2.fev|3645|7FBF0D7667EE0202F89F0D8361E513B4505390C32CBD2910B80E44DAD867D1B4|voice
+modules/single player/audio/vo/ru-ru/vo/ss_craftsman_2.fsb|121664|6D698A2DF272582DF56C2EED215CF752858B11FD1FC416ECD6705AD8990791A4|voice
+modules/single player/audio/vo/ru-ru/vo/ss_crimson_oars.fev|6328|87A5F356F7C271BC10C73188469C1AFF369C358191E1DBC3CABC0433B75867A8|voice
+modules/single player/audio/vo/ru-ru/vo/ss_crimson_oars.fsb|400032|2ADEF533C9A4188F97767C6083706BDF852551EB3EF6D9FAA90F520C3799AFB2|voice
+modules/single player/audio/vo/ru-ru/vo/ss_daveth.fev|7648|EFB81FBF67F61D88811422DAECE8E1CB4F4A29845ED7240CDC3E6D593640E34B|voice
+modules/single player/audio/vo/ru-ru/vo/ss_daveth.fsb|808672|DC23AE89FE6C5EFE20C5E8F3384CE8246C4CBB38B57CD3EA24A8317C3B4AB258|voice
+modules/single player/audio/vo/ru-ru/vo/ss_deepscout.fev|9393|39D5F4E2278F2999686CA1F20A4C6F0667BB29AE740B1FE6F87781438FAFD247|voice
+modules/single player/audio/vo/ru-ru/vo/ss_deepscout.fsb|843456|7C5D807BDA97578539D040521D65F31EC5FD9AB328B303A76AD0818354514D38|voice
+modules/single player/audio/vo/ru-ru/vo/ss_den510_barracks1.fev|6634|E836CE50E32F5C1FD5BD7694D02F21FC25F6825A7F5CDECD163601996B8AC25D|voice
+modules/single player/audio/vo/ru-ru/vo/ss_den510_barracks1.fsb|440160|862EBDBC53E8B207DB66C476B0D4E6769C54C22937B5B80AAC8623FDEDE550D6|voice
+modules/single player/audio/vo/ru-ru/vo/ss_den510_patroller.fev|6568|3041B13B58E46D10F1D9706CA7DC7D9E8364C43DCD31058DE41A42B14D357B99|voice
+modules/single player/audio/vo/ru-ru/vo/ss_den510_patroller.fsb|386240|C3BD621AA39E8B374C5A0CB7B0AE80C0B1041EDBEA614F77AAD7B401786FCDA6|voice
+modules/single player/audio/vo/ru-ru/vo/ss_den_crow_fem.fev|6328|EDE89023E77E01255552CEAC5D8E1D42408952BF00DB69EAB41AD45F346DAC5B|voice
+modules/single player/audio/vo/ru-ru/vo/ss_den_crow_fem.fsb|417376|7303845D64A93AEC0F68D49ED5C022C9D2ACED2A90B3345D8D110B18A4BDB94E|voice
+modules/single player/audio/vo/ru-ru/vo/ss_den_crow_male.fev|6388|C2F0B1933A73EC47B968ED8C6398D3CE878F222A66A46A78EC8E053328CAA014|voice
+modules/single player/audio/vo/ru-ru/vo/ss_den_crow_male.fsb|341344|57F423F7B2F71B896D09245B18BC289FBE6AF6C0E54E620B1CFFAE4E886D6D46|voice
+modules/single player/audio/vo/ru-ru/vo/ss_den_fer_sold_fem.fev|5842|335ACB8D1C2DAB046EA5F88B7D557BD15CC561FF0FFE12119E03959B5F87C618|voice
+modules/single player/audio/vo/ru-ru/vo/ss_den_fer_sold_fem.fsb|423840|F4EFA3948B6495AB970CF0D88960A35AC7C149DCE283875BD77CE2262C25BECE|voice
+modules/single player/audio/vo/ru-ru/vo/ss_dog_ambient.fev|2974|5B686DD267BAC9C65797A9B3B743689B1635BE5722345C4E9B2ADA4CDC1D0476|voice
+modules/single player/audio/vo/ru-ru/vo/ss_dog_ambient.fsb|9088|42583906C9A0583A4B5175C2B67A192CE1370C85BEE21627DB8779E5E665D567|voice
+modules/single player/audio/vo/ru-ru/vo/ss_dwarf_soldier.fev|5380|D3239D38C77D9B1BBC158590674AA2F6FC768EC5F8D073F35F3B8E5E0D62340D|voice
+modules/single player/audio/vo/ru-ru/vo/ss_dwarf_soldier.fsb|379840|BD97E49CE7948808738CFB2572D01AC820DA631DF022D7AACF06DCE7313046E1|voice
+modules/single player/audio/vo/ru-ru/vo/ss_dying_scout.fev|3706|F604D6F883DDCDB1AE7CF0D6854875DC128779F8AAAD3A2DD5DFF4DF96E859EF|voice
+modules/single player/audio/vo/ru-ru/vo/ss_dying_scout.fsb|111136|38C35DC07E6A19F4C2E3A32415A8E4729C7CB6A59CDDF53C99F78F93A92F0D4A|voice
+modules/single player/audio/vo/ru-ru/vo/ss_dying_soldier.fev|3742|FCA43AD55D01F59D6E9A5327F788102AEDB54A1226BCF385493C7DA1B52F59D1|voice
+modules/single player/audio/vo/ru-ru/vo/ss_dying_soldier.fsb|129184|87416DFE204EA7EB23861449981E96C3645B46EA4315091397A2920A55A5B41A|voice
+modules/single player/audio/vo/ru-ru/vo/ss_elf_man.fev|5059|DE568B4580F1528FAB7EE595C123C45697E4BD33CB56EDB2A9B881AFB839CBEE|voice
+modules/single player/audio/vo/ru-ru/vo/ss_elf_man.fsb|299968|D98A77F3350B874159747D280D45383C7A915D79C2D54CD61EE6B7BBDDDC199E|voice
+modules/single player/audio/vo/ru-ru/vo/ss_elf_woman.fev|5204|AE5FE5288F0F0D9390F20491CD50FD1A49E503A38F7DB35F8A1579DFB8B6A8C5|voice
+modules/single player/audio/vo/ru-ru/vo/ss_elf_woman.fsb|336640|928E1D40BA3130E08A0AFEE4E1AF6739CB7EC692937DFD9E7FD08E8B68089F11|voice
+modules/single player/audio/vo/ru-ru/vo/ss_fearful_f.fev|3670|2DE93209ACFDDE48258B323193CBEBE1B5EF9F12380F783E75175E6B233FEFA3|voice
+modules/single player/audio/vo/ru-ru/vo/ss_fearful_f.fsb|102944|D8243C88C233DED4E985E309F389550F8AB766447E1E1A3C071856777E5AB8CB|voice
+modules/single player/audio/vo/ru-ru/vo/ss_fearful_m.fev|3670|39A83A39AD5A698314004C29D2EF9CBEBA0BD4E69C3CD780DBEF6CBC844FBAD7|voice
+modules/single player/audio/vo/ru-ru/vo/ss_fearful_m.fsb|108032|097CE2394C6666794E7B25C07E0E4910A3FA62033A3A0AD50C025A4D6E4619AC|voice
+modules/single player/audio/vo/ru-ru/vo/ss_fenarel.fev|8650|0E093D492FBBB8AF73417B5A6D427A109525A98E8BE9D6E79F205D9828F6E6A7|voice
+modules/single player/audio/vo/ru-ru/vo/ss_fenarel.fsb|755488|A2DD199FB2149B99C9E3119689F0E271CCF14A93296C86F9835F74C986E0E404|voice
+modules/single player/audio/vo/ru-ru/vo/ss_gossip_man.fev|3628|C7299DC50903810BEF6D5855C72AD005113F8B79431D46B6F181BCC58574CEE8|voice
+modules/single player/audio/vo/ru-ru/vo/ss_gossip_man.fsb|89920|37F262EE2EB52B06FF1B42414A768775FBCDA254A48F3C18AC1E6C1EAFA20B24|voice
+modules/single player/audio/vo/ru-ru/vo/ss_head_cook.fev|3729|5FE054C811CBD05B58098C360E2F3ED0747698B43984A0532392A7FCEDC5789F|voice
+modules/single player/audio/vo/ru-ru/vo/ss_head_cook.fsb|132064|CD8DBFF7396FCAD0FB1074D09C0264EE4FF7E3630AF7C2C7B5172971D30A662A|voice
+modules/single player/audio/vo/ru-ru/vo/ss_howe_guard2.fev|6268|F258869AF4C4FED8AC7DCE18F854342745E1EC3A46090CCFE8E6D620C5FA690C|voice
+modules/single player/audio/vo/ru-ru/vo/ss_howe_guard2.fsb|415712|E0A38B48EB333ABB8487E0D71453AEF57A1D2833EE62D2CA7ABE1FAF73B5FF0F|voice
+modules/single player/audio/vo/ru-ru/vo/ss_howe_guard3.fev|6268|28AC0034161E92F6DF3536FAD03570E686238BB2AC9D792E18875E5F5518C2FB|voice
+modules/single player/audio/vo/ru-ru/vo/ss_howe_guard3.fsb|377120|C0E34498277EDF45397CA4AE4900B3BE4F01A9AF7F8EE6C88A9018ECC7434073|voice
+modules/single player/audio/vo/ru-ru/vo/ss_howe_soldier_1.fev|5552|00F7F318EDD29DBA1B3AF4B02908DABE139E728804546F8FCD351798D469AA8D|voice
+modules/single player/audio/vo/ru-ru/vo/ss_howe_soldier_1.fsb|266976|896C950F670E76717743344F74722CE046ECCD8CFE57482B3DEEB34C26FCA049|voice
+modules/single player/audio/vo/ru-ru/vo/ss_ignacio.fev|5971|8E9AE3590F7EDABB93B6190EFA69F5447D4E498C019A7BD6141E827C2CE833D9|voice
+modules/single player/audio/vo/ru-ru/vo/ss_ignacio.fsb|452608|508183FD741BB29F23D29C9D170CCA760007B1655F2FFBEED2617F76B0BFBC2A|voice
+modules/single player/audio/vo/ru-ru/vo/ss_interior_guard_1.fev|6568|52691EFF5FDC18C0FB634D4FF79AFB719AE003A93245E542B279325C4E2BC97A|voice
+modules/single player/audio/vo/ru-ru/vo/ss_interior_guard_1.fsb|263904|66AE462D524973C11037F426286BD3EEA46ADC76228AACB6B4C61B7A2F893925|voice
+modules/single player/audio/vo/ru-ru/vo/ss_irminric.fev|3594|62E65F873078A15B70122659AEFFFB1768BCFB4B5B53555F1C16E524C21F1090|voice
+modules/single player/audio/vo/ru-ru/vo/ss_irminric.fsb|179232|596186D40D454EB0E7D319A5250399C5F0C5589CCD009B38776EB7889A3D9EEB|voice
+modules/single player/audio/vo/ru-ru/vo/ss_jonaley.fev|4945|02902D90C03DD27853DC1B21BA36B145B6591C014F8DF8CE48BA8DA02474C186|voice
+modules/single player/audio/vo/ru-ru/vo/ss_jonaley.fsb|352384|EFC21ACF2FDB96EB4189F889D18C4F8D7BDC3ED0126BD910EBEABEE780CCAF4F|voice
+modules/single player/audio/vo/ru-ru/vo/ss_jory.fev|7468|46BEC018658C79196420B024BFB177A9175B106744257040406F91E7087F84BF|voice
+modules/single player/audio/vo/ru-ru/vo/ss_jory.fsb|633280|877B43E93603E4402E993EF082BF718F0EA0B370C114796CC9BE8846A6A702F0|voice
+modules/single player/audio/vo/ru-ru/vo/ss_jowans_refugee.fev|3696|65495299895672D48B2CA36B7B89858F2636E40E410B118E74D7AEEBB9E7B08B|voice
+modules/single player/audio/vo/ru-ru/vo/ss_jowans_refugee.fsb|89984|76E74DCD9226C3A5C663D6DE62B55D3137AEA0CB418419C19AB6C20E356A7713|voice
+modules/single player/audio/vo/ru-ru/vo/ss_landry.fev|5912|8AAD0D0DB2272ECD27F9756D8390820B4481A2CD9D973400BBBF3A6D9C17A295|voice
+modules/single player/audio/vo/ru-ru/vo/ss_landry.fsb|388288|A89DC9F9A6925860A096C25D64A17AA3FBEA7874C846F725A003304423ED4C48|voice
+modules/single player/audio/vo/ru-ru/vo/ss_lenka.fev|2883|4FFE4BD714C0A03933B65A3365CE1ADF9B3885C95C59F3CD3D1898BE8083D25A|voice
+modules/single player/audio/vo/ru-ru/vo/ss_lenka.fsb|40608|E9A2228E5791ED52269F2B615428ED1671F9E7324CA0B07BBC44D89FD0EBCC5F|voice
+modules/single player/audio/vo/ru-ru/vo/ss_maid1.fev|3543|4B4ADF21840657A1B22D38494136C2A062C27FD0CCD28313C2F2604B5E82E722|voice
+modules/single player/audio/vo/ru-ru/vo/ss_maid1.fsb|134112|2CA1D6C8D26A06C642CAE633F905F9A639C401FC88FFD5C902CAE09C5649828A|voice
+modules/single player/audio/vo/ru-ru/vo/ss_maid2.fev|3543|C4FD42199E60398669AC8FAD2294C323766D05531288A704E0430736FB82EA0E|voice
+modules/single player/audio/vo/ru-ru/vo/ss_maid2.fsb|179424|35420B574609214208D1FE250EBBF065F6063C4F935EBF731A4CC765E1A51EEE|voice
+modules/single player/audio/vo/ru-ru/vo/ss_mainar.fev|4960|FC1E8A19DA85315FEAE89A8C2C758A0EC6272A3D09161E86A19FCD6D9A27FB73|voice
+modules/single player/audio/vo/ru-ru/vo/ss_mainar.fsb|307936|DBDA810F6A6D87EAC0F43E9EDEC11DEDFEBA8DB718F75E3ED114711DEABCDCCF|voice
+modules/single player/audio/vo/ru-ru/vo/ss_mandardace.fev|4948|F08FAB021956520F8CFDF0BDCF0100FD36221981C5E4CE29EADBBE07C282C06C|voice
+modules/single player/audio/vo/ru-ru/vo/ss_mandardace.fsb|287680|D53308B192E000682F8F7C3F4C504E654710C61115E66ABC1F509B97C2EC01C6|voice
+modules/single player/audio/vo/ru-ru/vo/ss_mercenary_captain.fev|5288|EE260236DD303FB66B313C09CEA7A9FE69DB8FC749CE26004AC442F93A677C60|voice
+modules/single player/audio/vo/ru-ru/vo/ss_mercenary_captain.fsb|282880|0F91BECD60B1CD973446DA28C4902F71A85AAC85A59E275106E200AA9023BC04|voice
+modules/single player/audio/vo/ru-ru/vo/ss_messengerservant.fev|3796|4C43ED9E9B5DC65452A000A6C52E41FD2A7EF4929F6D679249940F5EA5CCDCFF|voice
+modules/single player/audio/vo/ru-ru/vo/ss_messengerservant.fsb|93408|B04E358E90FD390D4E31AEAD27D63DC80A8B81531AA729408D2C29D70215CC6E|voice
+modules/single player/audio/vo/ru-ru/vo/ss_murdock.fev|5002|0CBC45FF7D4A43ABA2C6EEFBCB45D0B78908997E9A1AB03D91FB2911D0DC2824|voice
+modules/single player/audio/vo/ru-ru/vo/ss_murdock.fsb|321344|256E1B3DCADBE44E6833CE47BCC4158328E0A9198F4B3690BC9775F99A1C19AD|voice
+modules/single player/audio/vo/ru-ru/vo/ss_offduty_guard_1.fev|3713|6C8BFAEFCA96B2EE2FACF44708A8944D738B6272E4405E50C8BF6E810361932B|voice
+modules/single player/audio/vo/ru-ru/vo/ss_offduty_guard_1.fsb|128576|DCD1E9D7E50631882F0E4EC42793D721C24A729A286D2678D724AF78930BA002|voice
+modules/single player/audio/vo/ru-ru/vo/ss_oskias.fev|4848|1A82C3A9952F162D376B9742B673168F8714C54BA39786B683982B273AF9A0F7|voice
+modules/single player/audio/vo/ru-ru/vo/ss_oskias.fsb|270304|CBF003BE7AD8C01B1FC4E566716CB441F851E653237798899AF5992A55AF7FB6|voice
+modules/single player/audio/vo/ru-ru/vo/ss_ost_knight_f.fev|6452|4C2C811D70872EDB62A08EA2F559C1BD4B82CF2AF63EDC525A63BE5E209EC051|voice
+modules/single player/audio/vo/ru-ru/vo/ss_ost_knight_f.fsb|308160|F4C5A47D2D77132FBCD8C368C4A1DF420B046CC5FA672EF0906579FD10A6597D|voice
+modules/single player/audio/vo/ru-ru/vo/ss_ost_knight_m.fev|6452|8EF058EC1963DE3DB58EB7B1C0013A94C263318355ECD2103FD79E7040A585AE|voice
+modules/single player/audio/vo/ru-ru/vo/ss_ost_knight_m.fsb|357504|E84528B5919F1EF8C71EE4BAFF881EE657B132820FBA8D57CAA5CD51F75650FA|voice
+modules/single player/audio/vo/ru-ru/vo/ss_ost_nurse.fev|3611|CCD8FD764C8F8B23A2DEA594F6044B345D12CC734BCCF7EFDF047986F078AEC9|voice
+modules/single player/audio/vo/ru-ru/vo/ss_ost_nurse.fsb|91168|AC8167151BC6EA5754F0F5346E7BE5B1085BAB08B128E49EE43530759886EF64|voice
+modules/single player/audio/vo/ru-ru/vo/ss_ost_sold_join.fev|5380|B0C1E1E9BCDB483810E5EDD6644D04AD2FB0E7BE5EEB4587B4D489FEB40AC864|voice
+modules/single player/audio/vo/ru-ru/vo/ss_ost_sold_join.fsb|244896|CF8681108D3B8AAAED20FA2AE0B42D8764FAFE075DC565917B8DFE0D2946E52C|voice
+modules/single player/audio/vo/ru-ru/vo/ss_ost_tranquil.fev|3600|90DE52A4C242A187B01A1A026334FA5ADFDE0AB2B4683449E641A20937AC23E8|voice
+modules/single player/audio/vo/ru-ru/vo/ss_ost_tranquil.fsb|68992|538BEC51BE1073ADAE52115D08F77EFE0F0CE7E764A1A9B517899FD871E6DF4F|voice
+modules/single player/audio/vo/ru-ru/vo/ss_palaceguard_captain.fev|5368|1979710373675DC9EC75B9B5A97BBA91AD3E58204082D0850A6538BBEB531CAE|voice
+modules/single player/audio/vo/ru-ru/vo/ss_palaceguard_captain.fsb|253120|DAC88A7D10B9958D4E1245115872A55CD467C102B511E5B1AA7D7310F13F2555|voice
+modules/single player/audio/vo/ru-ru/vo/ss_random_tevinter_3.fev|6896|891AFCFE4F3A1D63929932DD873129B15C1A956952401D8198AA588FA899FAF0|voice
+modules/single player/audio/vo/ru-ru/vo/ss_random_tevinter_3.fsb|538880|50E05E6458E8717550B7246CB4225AEC1049CD398D3C279F21540B8CF3CA53AB|voice
+modules/single player/audio/vo/ru-ru/vo/ss_rexel.fev|3543|BECDC532B186D3074C6BFDE9EFE578587D16470A9DABEA107531B76A03AD1BE9|voice
+modules/single player/audio/vo/ru-ru/vo/ss_rexel.fsb|204672|678274B5028AF7406951A7872B08FF6602FE76FBA5D4030273ACDC3FF574C203|voice
+modules/single player/audio/vo/ru-ru/vo/ss_sandal_feddic.fev|3679|017A78DFDF350DA4CD41EEEBB6AC629AA5C6365B6B2A3AAF77792F78588CD80C|voice
+modules/single player/audio/vo/ru-ru/vo/ss_sandal_feddic.fsb|102880|BF4AED1DD4C74D9AA4D0E7972ED7B8D85A2EE7EFED4A4C3C6C5F17DD40F2F4CF|voice
+modules/single player/audio/vo/ru-ru/vo/ss_scholar_gertek.fev|5104|B41DFFD2E1D5885A351F53879F37383BEF9FB821544C0C6DB4F2B87C19D6A9C4|voice
+modules/single player/audio/vo/ru-ru/vo/ss_scholar_gertek.fsb|272352|406035E8F3CE33CCCA7B7BACEDA86585B2C4786B2D6CED0B41F0483F6BD6E36F|voice
+modules/single player/audio/vo/ru-ru/vo/ss_scullion.fev|3710|84DA57C234CB7BA9B3BC7E81D1852BB9AEDDBFAAA9DB52D93A468981228545F0|voice
+modules/single player/audio/vo/ru-ru/vo/ss_scullion.fsb|136416|27A499A14ABE845E04CFBC67CA314ED1D931F2020D9DBAEF8E8337FD7203D87C|voice
+modules/single player/audio/vo/ru-ru/vo/ss_serblackstone.fev|5128|2F4CEFCB3D25A94E6FC5E0E35FE2AEEC9EF375EB6241DAD0B3D1B7BBB98D809A|voice
+modules/single player/audio/vo/ru-ru/vo/ss_serblackstone.fsb|210016|EAF2CC8259B133E82BFA81B26EC6EE42AFD6D2B6E84B9E473EF2164CB0E46285|voice
+modules/single player/audio/vo/ru-ru/vo/ss_taliesen.fev|6088|4F4FADF6C69338A962A291C1241853AE68017F8F67A49848DCC6993016152345|voice
+modules/single player/audio/vo/ru-ru/vo/ss_taliesen.fsb|501408|68F4C6FBBB23773CF3AF710671DF53C4680C8ED95D83AAC1C67EEF74EBFD5313|voice
+modules/single player/audio/vo/ru-ru/vo/ss_templarguard1.fev|3679|166036FA377F2A7749446914E5C5AB6750A2932C7D37A9C3667065E56BA454DE|voice
+modules/single player/audio/vo/ru-ru/vo/ss_templarguard1.fsb|112768|CA3F9D4A70E4E15FC3A38AD69BCCF73C47A48EE610F0EEDDC20A65C7A32CE980|voice
+modules/single player/audio/vo/ru-ru/vo/ss_templarguard2.fev|3742|DECCEC1EB1AD06C64BC8B436FB7A40E0E85BA1875E47E3728DBEBF4C6CAB8E6C|voice
+modules/single player/audio/vo/ru-ru/vo/ss_templarguard2.fsb|276064|47ACF3A9668FB801D9BF318DC715FE524707EA611780072C2F20CD2CD54A67EA|voice
+modules/single player/audio/vo/ru-ru/vo/ss_trian.fev|5688|D63825A78DD12F0B782606BF85F3CFA66FE706C31EF01E8ED2F8E77803A0BF48|voice
+modules/single player/audio/vo/ru-ru/vo/ss_trian.fsb|372160|1353E48451FA992C3306F2DADF0A0CBD8BF22B6828626313495FB6BFBADD140D|voice
+modules/single player/audio/vo/ru-ru/vo/ss_undercook.fev|3670|EA648784070203CCBDEC0045C8C3FE3957273812A5BF2691EB76BB1D9C8D7814|voice
+modules/single player/audio/vo/ru-ru/vo/ss_undercook.fsb|121024|E47EE9E032E9F642DADBC677DE0B7EE1AA88E1494D5A8424ED013C3296ECA9E0|voice
+modules/single player/audio/vo/ru-ru/vo/ss_weaponmerchant.fev|5104|BD4F4247068013C15D807DEDEBE5F84D46DEDFC384221D53BBC4FCA73F78422B|voice
+modules/single player/audio/vo/ru-ru/vo/ss_weaponmerchant.fsb|310752|68BB76A16F767F27D6EB1F5DC5A8C62BDF3D68DF381445DDD6CF80B1A0B0F084|voice
+modules/single player/audio/vo/ru-ru/vo/ss_weylon_poser.fev|6514|6D1B43076CFC0A829868C482BB5D26BCE50B36681D7C8F2175E4BF306917EB7B|voice
+modules/single player/audio/vo/ru-ru/vo/ss_weylon_poser.fsb|478176|7D4900FFA1EFDEAF81D78C1FC1532AFE1549BC28929A092830BD5A21F84C9B9C|voice
+modules/single player/audio/vo/ru-ru/vo/sten_faryn.fev|6598|EE3B21F5DF4D6C00941D09765B841D1FDB14BCB0C8D6399EAED8544C21870083|voice
+modules/single player/audio/vo/ru-ru/vo/sten_faryn.fsb|1591520|5A51F1AA8677C862F9463501EEABEC48834446753A1170361B699A2A27E0966E|voice
+modules/single player/audio/vo/ru-ru/vo/sten_main.fev|41155|8DC546160B518B386AA487CEBA87B8FEAD486AB30FFBB4E591CABF0D206878C0|voice
+modules/single player/audio/vo/ru-ru/vo/sten_main.fsb|14047008|A461A41946843B45168E33B00D7A637D9775463ACAE28F85173FB318B852646F|voice
+modules/single player/audio/vo/ru-ru/vo/sten_scavenger.fev|4726|F237EDC3E10EA7F71E137562FF9EF4DB88D79F776EE059E19A7EB389A320FBA4|voice
+modules/single player/audio/vo/ru-ru/vo/sten_scavenger.fsb|784640|FF063071993099774FBC97DCFDF7D7EFB3AD94F1D39094B0B41D34B18475B42C|voice
+modules/single player/audio/vo/ru-ru/vo/urn100_chattingvillagers.fev|3034|1F8FC39B529D72EF6D87F1ED1409F9F400E4A4025F30606FB0F7616953809318|voice
+modules/single player/audio/vo/ru-ru/vo/urn100_chattingvillagers.fsb|85152|BE4B724C9614A503B3428CF32F62089D02EBE6BA529D1D0170C38E40EF5A79F0|voice
+modules/single player/audio/vo/ru-ru/vo/urn100_child.fev|6048|FAF2698295E11AD9B811DBBAACA483768A361B2E812978CDD00EA6C9EE74E745|voice
+modules/single player/audio/vo/ru-ru/vo/urn100_child.fsb|960032|7F9C8CD55FE13F5B607378A99C9D0E67C17213AAABCC64898A98044A7D73CBAE|voice
+modules/single player/audio/vo/ru-ru/vo/urn100_funeral.fev|2974|F9CC0CA53B0531F4C03EC39DDD16F49B09CC844297A08E13CA92CF971CBA7D30|voice
+modules/single player/audio/vo/ru-ru/vo/urn100_funeral.fsb|151616|83BA5BF057EDAADAC464C5A80B04553CA53C2AC29D850071B8755347921576C7|voice
+modules/single player/audio/vo/ru-ru/vo/urn100_guard.fev|5187|24787251B0329CCF0D222E44DC5CDAA64A6707F0CF6A8EBCC3CDD576C1D6B8D9|voice
+modules/single player/audio/vo/ru-ru/vo/urn100_guard.fsb|844704|5A0D2D7E025F5B98A0A09EA5698A0C74BF4F0951D0D68D93A1E8FEB08257C3C8|voice
+modules/single player/audio/vo/ru-ru/vo/urn100_scared_villager.fev|2953|468FB574DDE757AF637E184BC2E7CC313ECE418394214DE228709A03580F5BF9|voice
+modules/single player/audio/vo/ru-ru/vo/urn100_scared_villager.fsb|41120|86267DF0BDF0B9706947CD785CE21C35299EFB404A5D6C0B88DBE254334E384C|voice
+modules/single player/audio/vo/ru-ru/vo/urn100_villager.fev|3524|34DBCEB7D819D98D6F3304097151499A7C93B498AC4CC07B00E598F95048C1D2|voice
+modules/single player/audio/vo/ru-ru/vo/urn100_villager.fsb|183840|36D6F861A6E273C88DFE3949827CEDD8722D2643721B380CF19C321BE1AE105D|voice
+modules/single player/audio/vo/ru-ru/vo/urn110_chantry_villager.fev|3238|A2004529E89AB7A4BEF5289C4B8F25E7FF3AD9CDDDF8456AE19F751AD56D4810|voice
+modules/single player/audio/vo/ru-ru/vo/urn110_chantry_villager.fsb|72704|ACE01D8C8141FB74CFC594CF91B1CC06C0586316C0B8B0BF59D6D68B5FCBC9A1|voice
+modules/single player/audio/vo/ru-ru/vo/urn110_eirik.fev|7353|A35C5A4BA566484C0AC57D22FF40DB097043A162273EC6496E9E0A9EC7710E93|voice
+modules/single player/audio/vo/ru-ru/vo/urn110_eirik.fsb|1048416|6B9A3E4C776A5CD7B38C51B359D9F7631E1FF1607F4596137D7434FE3A072E2E|voice
+modules/single player/audio/vo/ru-ru/vo/urn110_genitivi.fev|21333|DAFEA98619B97E7FCDD3B9A1B1690889CF3101C1D92F21E16A711F710AD0104E|voice
+modules/single player/audio/vo/ru-ru/vo/urn110_genitivi.fsb|8029152|F49765A6ADED230F1FF92F20EABA89E4E1A57492E6D3678CC222377CDFBCE2B3|voice
+modules/single player/audio/vo/ru-ru/vo/urn110_sermon_cutscene.fev|3091|18EE8A9ADD270523EBF14C6C021B8CECC1D7F926299875C6CE9E4A4DCE299453|voice
+modules/single player/audio/vo/ru-ru/vo/urn110_sermon_cutscene.fsb|149056|A3E0F786F8C7A2D0CCC52EE161D8FB153D27776EEEF59C863AE0808C3EB768EA|voice
+modules/single player/audio/vo/ru-ru/vo/urn110_suspicious_mother.fev|3389|1A0DCDB9CAF0FC9A1774AC79CDA8777CF6B9EB69F4CE3537E4D26E30DDB000FC|voice
+modules/single player/audio/vo/ru-ru/vo/urn110_suspicious_mother.fsb|343072|C641E2B91092513FA71848DECD122E3EE6D693A53C699A15CBEC7F60BA0F093A|voice
+modules/single player/audio/vo/ru-ru/vo/urn120ip_altar.fev|3326|D6CA07D4E518CC5CE56201341C05777B02464AB2F8B10D1B37B63756DB2F20FB|voice
+modules/single player/audio/vo/ru-ru/vo/urn120ip_altar.fsb|173248|3CE81D2B9018116B10443A353B0EBEA4656CC27BB2A34BC0618EA4AB63102E13|voice
+modules/single player/audio/vo/ru-ru/vo/urn130_newshopkeep.fev|3258|55B7F833854F70D0744BFCBF1E7A557B070BF2359E27916BFFFA12A88D2FB6C0|voice
+modules/single player/audio/vo/ru-ru/vo/urn130_newshopkeep.fsb|202400|6CA8F42C4EDC1D6358D70708AB89C2EC9829C730FE77326E2595DBA371D57EF3|voice
+modules/single player/audio/vo/ru-ru/vo/urn130_shopkeep.fev|3943|CAE148D2CEB9DAD642D8C346CD1E378F66D93F66821E02B9B87C921842E5976B|voice
+modules/single player/audio/vo/ru-ru/vo/urn130_shopkeep.fsb|241344|BA0DAD4B29559515F155F27CD0269C9EDDB43894CDA434CC2C4FC448EB44A3D1|voice
+modules/single player/audio/vo/ru-ru/vo/urn200_nurse.fev|3375|438E91F24135B7029C97AE9D22427542AE34AA23E34E43BD9D4DC9D5426C9D46|voice
+modules/single player/audio/vo/ru-ru/vo/urn200_nurse.fsb|134432|F75AF9B8A457DDCB5DC5D6010DF7E6C508CCF40C8553A75CF44699643B20BC48|voice
+modules/single player/audio/vo/ru-ru/vo/urn200_templeguard.fev|3128|A335DBF4EC72FECFF24DD81D4D7E7C4C463E1A679B99F5664FD8FB077C9CFF52|voice
+modules/single player/audio/vo/ru-ru/vo/urn200_templeguard.fsb|62048|336484B5543A5F31B2295E9894E36815FB382A19902927C4E931671460B63261|voice
+modules/single player/audio/vo/ru-ru/vo/urn200_wounded.fev|3035|CE36AB15891507737A623BEED3C2B77ABCD7C368903438FC94571B64DE713C4C|voice
+modules/single player/audio/vo/ru-ru/vo/urn200_wounded.fsb|77760|D6101BCC2B4A0CDD87AE3E5390D80BE05C9498849595976D53D8005211CE3B9C|voice
+modules/single player/audio/vo/ru-ru/vo/urn210_dragonling_handler.fev|3324|031428897AAFCCB00B6A7B02F9E00489E48FB7829499A9D96CBC24A32AA1A873|voice
+modules/single player/audio/vo/ru-ru/vo/urn210_dragonling_handler.fsb|110432|966B6EA4EFE1C596CA1398FA7FE308BF9B902D6343E5D309E19122A47A0157C4|voice
+modules/single player/audio/vo/ru-ru/vo/urn210_kolgrim.fev|107951|238E3DF5728ADA219471999BB7ED08AF8861A08808F81E99E36F20AB9BD63528|voice
+modules/single player/audio/vo/ru-ru/vo/urn210_kolgrim.fsb|5294112|CC323707C2A9EE1B8EE300BD64365CCE712BEA6EC46F67E6FEABC3CE4AACEF9C|voice
+modules/single player/audio/vo/ru-ru/vo/urn220_kolgrim_speaks.fev|4558|E99EF9E726B6ADC2AF4DC9ED03F3449E6C2AD0D7C86311D230FA0882E5915BCA|voice
+modules/single player/audio/vo/ru-ru/vo/urn220_kolgrim_speaks.fsb|156544|CFB6FFF66DE7DDE1EDED437CBB3A1BEA827B3CD826DDFAC27BB24316F9EFE6D1|voice
+modules/single player/audio/vo/ru-ru/vo/urn220_oghren_trigger.fev|3560|3375386F0D1B644D1BFCA3411EE52B4B38C2174B9CD9331B28FBFD55C983F984|voice
+modules/single player/audio/vo/ru-ru/vo/urn220_oghren_trigger.fsb|250944|C63F9098CAF95B7A6C1ADF247135F412BAC61C5EAA356F391F3D3B70B1D373CA|voice
+modules/single player/audio/vo/ru-ru/vo/urn230ip_bridge_puzzle.fev|3505|56D4C4224EDC4CC208D9F3A130AA16ED3DDB7C23D6FE6E05CDF1B551D8E8A8CB|voice
+modules/single player/audio/vo/ru-ru/vo/urn230ip_bridge_puzzle.fsb|319232|C1560ECFB4C0EA81448DB2B5665896E3F777845E344A01255B0F9863C3995822|voice
+modules/single player/audio/vo/ru-ru/vo/urn230ip_urn.fev|5397|B547D0528C224437ED66DC10BEAEFB6FCA7C13B746102306D2C873BC33711AD7|voice
+modules/single player/audio/vo/ru-ru/vo/urn230ip_urn.fsb|711776|09D4B82953754517595255A56CF386D996EB4D784FFE84C0F38B4EC0221766F4|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_brona.fev|3186|1BF192C048353FBB9B88BB5AD503051A521B1335237E1141E1E89A2333B46388|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_brona.fsb|339872|E4DBEB6DADA46FE2627E4D63D0B37EFDE591B9FEB2CF5E065C2C294F379FD703|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_bryce.fev|3353|3528DDB05EF16011AFAF7377CD51D94BF5280A3A750DB5CCF53CE5DC25AAD5B2|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_bryce.fsb|388128|6EEB6CEDDB3399A9B94F2E1ADAAF95473471E303D149BF72624508FDA818205B|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_cathaire.fev|3274|55C35273B5B8864002598DC6D8365360F2BC684E772C94BCC4629D58833EA7FF|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_cathaire.fsb|352192|49316C14AEBD32911A54B76892DDE22D92F4B086EE3405933FD68D5C80F8E83E|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_ealisay.fev|3086|6421E3586CC04F619B5FE0722AC74346C88ABB34D04AF85670B59D5E0D29FA4C|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_ealisay.fsb|237696|69C5A86B5B42519E62457AC063DDC6C5E4868E75C7FB4D01132DCD5AC8863C19|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_guardian.fev|15124|35512F3B37D02ED16B416F84DE68B3F60D5CF0F8545C535D53F5909FA500158C|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_guardian.fsb|6568992|E0C57D273F1ABFFBA9F0372A137A2EDFE9E3C8EC6B17E3FA3A5B3E9CE4E6E410|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_havard.fev|3136|E19A76DEE50C0A695C54BEB964E76FC8A109FC5F157B7A9749707959926D8969|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_havard.fsb|220512|75E76DFF741B2EF70DD8312BF077D325E1A0F2692D92B258699F90442A618629|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_hessarian.fev|3102|FB9CF5AE4D1454220DBC66AFBC7289A65D738249138A9EFFEC24C018054F9958|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_hessarian.fsb|179392|AC36D6D94B43981246C73E7384B53251FABD09EE2AFCFE2C4A7619B4D9EE025C|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_jowan.fev|3980|CC1D37B4A2C990579724617AFDFDC938612706FE2227EC0B08B49BD08ACE95AB|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_jowan.fsb|933504|AAA6983E970F759FA9996C83C8529447A8B27054B67BA5F2B4851E1ECAE41125|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_leske.fev|4735|761E2841ECBBED978E64E96691F9037D44F059E15C4DE2BD5A6F1C87BB9E8F7A|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_leske.fsb|1110720|AECE77F30239BB3577F8E6343240383A99E5D001F1995562235F4DC1DD9E0FF2|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_maferath.fev|3216|CA29FF1994E14986639A69719E22FAD7FCF19314341BC30BE69851DBAD528134|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_maferath.fsb|359072|E1842DD6F8DD56AA6F0BA3D87E10033F3D361ED44E321CF3A30790F228599532|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_party_bridge_help.fev|4738|D4E0AC6D5B76C4B5D92A7A84A8BF006F9D953B2F991244A97B408478BB80D45B|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_party_bridge_help.fsb|831424|5816D413EB2405A73727B5CB5E8AE083FC54CEE8C18E047539035A0E810D3F7D|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_party_reaction.fev|3288|0DAC7D179D622613F5C964F434DBE4AD334F2471DAE9CE1A98551E7C4B45F725|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_party_reaction.fsb|214848|9AF4E0CBBEE53B906015133BD7CE8126EEDCAA39ADE0AF38F5E598AA6A6CAC62|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_shartan.fev|3145|3953DDA8AAA58C5CB320CEF8963B1D5EAF9356C524B99D37FF3E53006E7AB938|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_shartan.fsb|233696|0FA3F679592810EDF666301DD52DA2CCAEBAB2FF8568DC2E207B34421772930B|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_shianni.fev|3969|7418EBD1483641CB48529B479AC05E76F7465D392B5CECFE2B6EF64E521BFB83|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_shianni.fsb|614336|BD0F13D6BE9D690E0D744A22E89E2C2149315FBE8D5B076A3F379C134329F582|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_tamlen.fev|3656|ECBB28D6C9BE13484CB2355B84C7D734A7EBF82951D54930C2881175F5BEB14D|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_tamlen.fsb|567424|C1307EB3C3E64261073EFD9DDBD5EDB8A5BDD6B91100A4E3829F1DDE744A550E|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_trian.fev|3980|2B5F19E1462975138C87EB68971876C2B403D5F8C74D4621BFA8DAB05857EEC3|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_trian.fsb|807040|1895B84EEBBBEF3CA9275ED74D25005080A1D8DC02F60F106EE5E3E6B0FEB5C0|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_vasilia.fev|3206|31007B74EFBFB8F969BA0E3F6FE73E94C0B2242B704EB5F4EE414EC9A54968B5|voice
+modules/single player/audio/vo/ru-ru/vo/urn230_vasilia.fsb|245120|E20C2015E522E565CBB0B18485CA49BAF9BFCBC071A1204FA91A0A1AE628F044|voice
+modules/single player/audio/vo/ru-ru/vo/wyn00c_aneirin.fev|4615|D688876B2B30556AE5C34E87BC371AFF8EB09A8475E561A325F93AD564634D29|voice
+modules/single player/audio/vo/ru-ru/vo/wyn00c_aneirin.fsb|1187040|D0ABCE5F928F497DABE4E49AA9A813DCD63899EC44E48496EDD53FCC53E1381B|voice
+modules/single player/audio/vo/ru-ru/vo/wynne.fev|39397|46D92E5C6E367AE8AF9F2A41A76A803F018E79D1AFE7381FE128AC6C29A75682|voice
+modules/single player/audio/vo/ru-ru/vo/wynne.fsb|24276576|E354C6E5202E749A9C8CB9FB270F8516D1B8FA8EFC95F769944B8452D76C92E3|voice
+modules/single player/audio/vo/ru-ru/vo/zevran_enc1_survivor.fev|2876|BF114883BF08C64DB41D60885316A2C879FEE8A09D3598FFEB167A81D33E3E89|voice
+modules/single player/audio/vo/ru-ru/vo/zevran_enc1_survivor.fsb|29504|48DAAA032BD76AD7438023F2DD26342134ED1A2F9A926C1025FB36F057A45F92|voice
+modules/single player/audio/vo/ru-ru/vo/zevran_main.fev|57691|22B265F940129B2FB980C0F899AF5E610296D99DC95D8813507B56E3A51E839F|voice
+modules/single player/audio/vo/ru-ru/vo/zevran_main.fsb|29708224|284DDD51C97B94C2DFCAE4E61BD493B08FA78EDB93836A014D2C47B83A034ADB|voice
+modules/single player/audio/vo/ru-ru/vo/zz_r_steal_orzammar_guard.fev|4895|FFAA8A636E74F1B9849E1507CCEB92293F9E4D11BFE62B029C2D4729F6D89EEE|voice
+modules/single player/audio/vo/ru-ru/vo/zz_r_steal_orzammar_guard.fsb|661024|1CF5E5F677FFC8CAB776B4362F4A1C6264A0230C2F0420A9F603FBBCAF73C552|voice
+modules/single player/audio/vo/ru-ru/vo/zz_ss_bad_ban_complain.fev|2815|C6F020C6E5176E06401458752A88B0A4182D6C850A6BCC3172D6A21C0F495A20|voice
+modules/single player/audio/vo/ru-ru/vo/zz_ss_bad_ban_complain.fsb|10464|1D589A9D6DE406057D1DD979CEDE2499CF923929366B437157CBC634706507BE|voice
+modules/single player/audio/vo/ru-ru/vo/zz_ss_bad_ban_lead.fev|2803|BD8EC59EF7008DBF4383E4ACABD17B4E17B51819CC28DFA8BE0D3A52B0BA33BA|voice
+modules/single player/audio/vo/ru-ru/vo/zz_ss_bad_ban_lead.fsb|10464|A7EAF6381A8FB4D690428B91C777A895B58CCF675A6F34F2DC24529680478FF5|voice
+modules/single player/audio/vo/ru-ru/vo/zz_ss_eliteguard.fev|5065|C25ACB4AB9FD4963C19CBB2C3B5051AA99831D3381B91F9E1AA27A0F4EDB6BF4|voice
+modules/single player/audio/vo/ru-ru/vo/zz_ss_eliteguard.fsb|263424|0693F513A580A579CC9556775936A15A4DB5996303DAE70F27696BC713FA12DA|voice
+modules/single player/audio/vo/ru-ru/vo/zz_ss_howe_mage.fev|5522|B349C62FAE76FD07A5BD9F0F572F33363A3458AECC5428B3CC002D01893B71EC|voice
+modules/single player/audio/vo/ru-ru/vo/zz_ss_howe_mage.fsb|322592|680F6E0F675596E886E9A72C0D35EABB4BD6B02E267632EC87D6E3FE771E41DA|voice
+modules/single player/data/talktables/singleplayer_ru-ru.tlk|10284968|54D650F67C7FDF6BB7E81D7DCEB2D133593A89DF8E01302CB3F1F8D1931BFC88|text
+modules/single player/data/talktables/singleplayer_ru-ru_f.tlk|831510|68DCE4F24A34BD632D2B586F1B35E5FC930CB9E24EBB5CCB22663E5B074AA82C|text
+modules/single player/locale/ru-ru/game_intro.cub|254|045BF9871F759F062CA180D3FCAF2A960B1A6C116E5F4D28DA4F738DDF904011|locale-video
+modules/single player/locale/ru-ru/game_intro.cut|3070|187335D1060C9DD304648D52DA3AF9D1AF6B0831856C85ADCAE4D4B615938EC2|locale-video
+modules/single player/locale/ru-ru/prelude_map.bik|32767384|7CB531E770E505B8A8DE8F8C015B1801420562AEF28412A148D237EA26D6727F|locale-video
+packages/core/audio/vo/ru-ru/facialanimations/corefacialanimations.erf|53471353|EDAAE68543EC7A25AF96DB371AE100C41FF629D4A2E7A4B2888515AD67FDA233|voice
+packages/core/audio/vo/ru-ru/vo/ss_abomination.fev|19209|5D40CC4D5BDD982C31F1D7EF7AFC57DB67586193AA29C61E585FBFF1ADC8F6E7|voice
+packages/core/audio/vo/ru-ru/vo/ss_abomination.fsb|134272|1B08E24D97FEC82BD75D605F86B1F8E2EB285429A53E58D9F55588AC223390A4|voice
+packages/core/audio/vo/ru-ru/vo/ss_agatha.fev|3616|CFBE954200F0852FF169559ACDEE609B0F431325620AD761B2D91BA97FF4021E|voice
+packages/core/audio/vo/ru-ru/vo/ss_agatha.fsb|127712|FD234989F0E9BE362E17F068772601F952ACDA9C6AEDF993FA1DF4CA9BC1E438|voice
+packages/core/audio/vo/ru-ru/vo/ss_alfstanna.fev|3670|DBFC5626099BABF2A49AC0FA9470DF6408172041557A680F5E0E6371F7C2375F|voice
+packages/core/audio/vo/ru-ru/vo/ss_alfstanna.fsb|124832|504215410A70EE523CDD49D4FAF891C5CC77F1F28D9440408D94CEABFF2E0272|voice
+packages/core/audio/vo/ru-ru/vo/ss_alistair.fev|14382|E842559DCA9767769BC5C0F233F582027C116BA669E102B01D56C27CDC565F97|voice
+packages/core/audio/vo/ru-ru/vo/ss_alistair.fsb|1693696|06764EA44D10C14F058F9D525F804A2F46B0853F4FA8C3339CD66CD21211E654|voice
+packages/core/audio/vo/ru-ru/vo/ss_allied_mage_appr.fev|5644|AD057E1D020CF0344A6E2045FD5AE2E7B63C39A174B829A811EDF919D56D7E7D|voice
+packages/core/audio/vo/ru-ru/vo/ss_allied_mage_appr.fsb|229984|F3072475998B06D7B2DE2495450C228E5D63B4806241D764B90BD630FF0ED9D1|voice
+packages/core/audio/vo/ru-ru/vo/ss_anora.fev|3818|0931221A5C574D6616D86839C92E830623940AF6ED351503709CFDAC1ED6ACD9|voice
+packages/core/audio/vo/ru-ru/vo/ss_anora.fsb|131904|1162DBEC75F53F323BD6B334F9610EC6A128268BFAE6DE6B61341168A342B982|voice
+packages/core/audio/vo/ru-ru/vo/ss_arcane_horror.fev|20986|144F568B908912FD03F54267D92E13E0786C028A3531EC581D29D6CC163EA778|voice
+packages/core/audio/vo/ru-ru/vo/ss_arcane_horror.fsb|246912|87E40D44CC30875E7491E70D47AD81E7793903B8610A24B519E2D26C691177E8|voice
+packages/core/audio/vo/ru-ru/vo/ss_arlcondonhowe.fev|5632|898486E1BB5BBC82F7E054F7669A3AF14EA4ED1C723EBE59DE67E7C2312640F4|voice
+packages/core/audio/vo/ru-ru/vo/ss_arlcondonhowe.fsb|403680|893B5A50B92384B57DE81FB1D6A52AB39D3B01077B9F1F97162AC41C985F40CE|voice
+packages/core/audio/vo/ru-ru/vo/ss_arleamon.fev|5334|1E0AF2B89A53404D705AB6C220AB5A38E5F78964C865F803447CF98ABD320781|voice
+packages/core/audio/vo/ru-ru/vo/ss_arleamon.fsb|402144|3C148C6FCF647B36A0183E504C76736533EB8CE0B992C5147380A8AFF42213CF|voice
+packages/core/audio/vo/ru-ru/vo/ss_arl_knight_1.fev|5708|F0C57388EA8023EA6493E0999004CCDB6A618522A80602EF485295576C44DE9E|voice
+packages/core/audio/vo/ru-ru/vo/ss_arl_knight_1.fsb|295904|BD11ED0DCF323E899A9D1DE9F4ADDB3CCD97CC3D589BD7F110E0B332E585F21D|voice
+packages/core/audio/vo/ru-ru/vo/ss_arl_knight_2.fev|5708|9F0778B273B22046E6D09B4AFB984220B9E7C3C406CB463B51126D7F355ACF1E|voice
+packages/core/audio/vo/ru-ru/vo/ss_arl_knight_2.fsb|296512|5503747D8B5FCCC6684DCD02DC24679F18B0986562E15CDAC3E3E9BD7574A71F|voice
+packages/core/audio/vo/ru-ru/vo/ss_arl_knight_3.fev|5708|3BB25519BD819ACDE67DE434F24E334010E96DDD08B6A36C8E91B98E6ABFD0B7|voice
+packages/core/audio/vo/ru-ru/vo/ss_arl_knight_3.fsb|309632|34618D2A3519CB4B450D97796D20A0B36B777BC50744906B91061BAF3C6587F5|voice
+packages/core/audio/vo/ru-ru/vo/ss_ashwraith.fev|16077|C6C2000821BB4F7A375A8BFC562A27509F18D5E49DB5E38CE4D397D4D9453D60|voice
+packages/core/audio/vo/ru-ru/vo/ss_ashwraith.fsb|193376|6004A4C50D7BC2B47A6F750A280283F515C2510197D4B6E7139C3D05F1228DFE|voice
+packages/core/audio/vo/ru-ru/vo/ss_assassinleader.fev|5680|0201CCC8347480A74DC0443F1923B52DE56A804C77A7255794093283CEFC4AF2|voice
+packages/core/audio/vo/ru-ru/vo/ss_assassinleader.fsb|345440|8ABDCECF94D3679C2917070D91A9BDB816D0551F47D3C3EF15F7E75F3459928A|voice
+packages/core/audio/vo/ru-ru/vo/ss_athras.fev|3560|C200AADDC3F40AB994AED9B16F862AADE2D4D7CF9C36A2BCDDB7558D66C4AE14|voice
+packages/core/audio/vo/ru-ru/vo/ss_athras.fsb|81536|7706D95BAF5FB2952362DF187D5B0FFCB4E94855B079C2DE8397757A8358F596|voice
+packages/core/audio/vo/ru-ru/vo/ss_augustine.fev|3670|4974F5837F791F91AB669FBE66CC1BBE1B908B4E46F04D1EA09389D6E433D15D|voice
+packages/core/audio/vo/ru-ru/vo/ss_augustine.fsb|174560|6A61A83F2039848E0A1C56D9B0F47D144935CB6A7C21E8BD7F6C17747F194560|voice
+packages/core/audio/vo/ru-ru/vo/ss_baizyl.fev|6024|BB6B95DBD070112B26BFD10746800E3EE1C99CDF93A82F16DC330792D9649501|voice
+packages/core/audio/vo/ru-ru/vo/ss_baizyl.fsb|410400|5E48C71AC63B9440FE492BEEF7AAC8B3B6B8367BE80BA27F8B613E0B0A5FECC6|voice
+packages/core/audio/vo/ru-ru/vo/ss_bandelor.fev|3652|8B70612F63AFD62AFF475D58ACB88156852D58D708D7DFD374B63EA748B5E822|voice
+packages/core/audio/vo/ru-ru/vo/ss_bandelor.fsb|164448|80701E95BE0EB8FD99B2D831CD744ABE59B231B587974B00BC7F1EB2CD17C67E|voice
+packages/core/audio/vo/ru-ru/vo/ss_bear.fev|11559|EC23BC9E946F6C3188F5BD3218864F3DB73B9D5740F3B7F08AD32DB2E916B43B|voice
+packages/core/audio/vo/ru-ru/vo/ss_bear.fsb|91360|0110EDCBB46EA5652A3A790A985464626C7EB2FFC7BF0979FAD6AC3F4E0B9827|voice
+packages/core/audio/vo/ru-ru/vo/ss_beraht.fev|5128|55BF6767C3EE1E0389A2A3B98DC44EC93202EA86AC8170581A8EA4129E7CF7C9|voice
+packages/core/audio/vo/ru-ru/vo/ss_beraht.fsb|309632|7D326101BE4089825B8E2CDAFD2D68CD0F5CED6E4EB3A054CBA91BC28EEF4546|voice
+packages/core/audio/vo/ru-ru/vo/ss_bereskarn.fev|15021|C3A09C7B69BAC3B2F3BF3536EF9F016D5DBD7F90A2BA7C23797E768ECECB9C53|voice
+packages/core/audio/vo/ru-ru/vo/ss_bereskarn.fsb|91360|EAB582032198F342F8481881EA2B4E2D35E55B4F2C541B2CB49CDEC2DCA14ADD|voice
+packages/core/audio/vo/ru-ru/vo/ss_bhelen.fev|5744|C602C6DB4FED6F6447D923CC55CCCF8F7BA3743CE651F2850C46B44770103A13|voice
+packages/core/audio/vo/ru-ru/vo/ss_bhelen.fsb|331648|D17EC59FAB7D64EB92D64E2B215694CEF21A520CBB4B1B2400B5D927596FE89A|voice
+packages/core/audio/vo/ru-ru/vo/ss_blight_wolf.fev|16256|27B34C55E889C0DB1E62071B72BC748896FD571603506BB6FE17296B3DB34317|voice
+packages/core/audio/vo/ru-ru/vo/ss_blight_wolf.fsb|95680|914E0FBA1C642B79F3C3BB9639FAF75AA25DEB7CA1374E521A0B62A9A749326D|voice
+packages/core/audio/vo/ru-ru/vo/ss_bloodmage_1.fev|6329|B1F28884C62371C6CF2384C565B29A64A1B14D9EC6DDE08ED557BB4804239226|voice
+packages/core/audio/vo/ru-ru/vo/ss_bloodmage_1.fsb|452800|BF3CD0959AF0DCE6B8AD9D21E9BE1A9AAD74DCABBF09760B49E6627CB4692A0C|voice
+packages/core/audio/vo/ru-ru/vo/ss_branka.fev|6080|972C5D563DE6D4738D962DCF58C0FD3FBEEBF368DC246D7A926FB58ECBBD0EDC|voice
+packages/core/audio/vo/ru-ru/vo/ss_branka.fsb|618144|73B524A3CC654F9C47F678C4674AE188964C0A1540C2DC823DE4D647078A5B12|voice
+packages/core/audio/vo/ru-ru/vo/ss_brokencircle_templar.fev|5758|68F2BA970399FEB0AA53D35427483E374A8E4ED1378ABB1DB2C95D45A6DC3CF9|voice
+packages/core/audio/vo/ru-ru/vo/ss_brokencircle_templar.fsb|313952|6902E97A90F9C5116A84AA7D8FAFB3CCC6E772FA13FAAD6FB96D0817184E73C8|voice
+packages/core/audio/vo/ru-ru/vo/ss_bronto.fev|10552|6D21BAEF43DAFE841E5DDBA46765A8E13E7FF5CAF01407E21396874D4E7F37B8|voice
+packages/core/audio/vo/ru-ru/vo/ss_bronto.fsb|143520|F652BCA834235661A21725E72B7E6F43916E1A2546108B0C2B11BC49B78B4CA2|voice
+packages/core/audio/vo/ru-ru/vo/ss_broodmother.fev|16359|DB437AA95E0716E9209828B0C814FDC34788E502112C50591D0F72C971F228A7|voice
+packages/core/audio/vo/ru-ru/vo/ss_broodmother.fsb|89216|A426150F421A52F968B831477D08DE2B20741CBB1295FD240FCD701F4E64E4FE|voice
+packages/core/audio/vo/ru-ru/vo/ss_bryland.fev|3520|8581AC90F6118C76987D9D82D5E25A32DD40B343D72B4DF8D6558EC76061ABB2|voice
+packages/core/audio/vo/ru-ru/vo/ss_bryland.fsb|92992|6816548D25C0F483BD690F1170D24CA26195738648B3616E6E8A83B1F472A6EF|voice
+packages/core/audio/vo/ru-ru/vo/ss_cailan.fev|4904|6D1B4847B512438B11E696C2A1F85E66EE4FC3A94E4AE1C31FF195BC166F5454|voice
+packages/core/audio/vo/ru-ru/vo/ss_cailan.fsb|253824|96A50BEB38530B5634366499ED4E3D204AC22BE7C5095B53438877F77E373210|voice
+packages/core/audio/vo/ru-ru/vo/ss_caladrius.fev|6207|B55277FAB618237CA8413E677472BFBEFA3C6B0343F5B3C996E1239B74C02029|voice
+packages/core/audio/vo/ru-ru/vo/ss_caladrius.fsb|468416|263EC3438CC8B41B4F7927E86BF30FA78FE0DD678C32E2C8E0B2702C4A3D93FD|voice
+packages/core/audio/vo/ru-ru/vo/ss_cammen.fev|6024|D670C8E04C6F4AAB9774A472EE902EBE8544163EDC903E59E2C636D6F0AD24FE|voice
+packages/core/audio/vo/ru-ru/vo/ss_cammen.fsb|326816|ED0D60E0A87636AC7B6F76B4DAF6522E5CD348E32AE36B535B21F27FB1C7A192|voice
+packages/core/audio/vo/ru-ru/vo/ss_caridin.fev|6085|3311FBD3850C5DFAE1E2CA9387DEC519BF69F8502F8C5D392B42526719937028|voice
+packages/core/audio/vo/ru-ru/vo/ss_caridin.fsb|952064|CB8DC32D8697C9D4472B68A81614865B3BE1F15A69580D45151AD8BC30F6292B|voice
+packages/core/audio/vo/ru-ru/vo/ss_cauthrien.fev|6030|24A5FF0F9442034CA3AB9B843074E66E465E34A2EC40229569A3073236B6B78E|voice
+packages/core/audio/vo/ru-ru/vo/ss_cauthrien.fsb|384640|A8EE38F758FD7B1F4B990BEB6492002205385694B075141EE13EBAE1090111A3|voice
+packages/core/audio/vo/ru-ru/vo/ss_ceorlic.fev|3520|4E9C24D0B1792E106AE3473F85295D8D700BB3B9D62302810037722422CC2C19|voice
+packages/core/audio/vo/ru-ru/vo/ss_ceorlic.fsb|120832|F49CABB935255B3A87E94062D02C79100DA49110E2EDD33C59BB72B08D2C7927|voice
+packages/core/audio/vo/ru-ru/vo/ss_chantrypriest.fev|5443|61F75F90ACBE172670C6A6EEA9BC8FA60285C53AE77B706B4D8F64C331D270D2|voice
+packages/core/audio/vo/ru-ru/vo/ss_chantrypriest.fsb|326432|6D88B7A19ACD2BD0B238C22C21EDBB1CA00AEBB0A21B84DF5637FBAAB5D70A2D|voice
+packages/core/audio/vo/ru-ru/vo/ss_cityelf_father.fev|3888|192CCA7A3B92752CCD3563E26E625CDBF17C4D22A3FB70DB43EEAB45805DD8E3|voice
+packages/core/audio/vo/ru-ru/vo/ss_cityelf_father.fsb|142784|5E7B32B61DCAC05F1747D6DC95B154EE421DBD8304FAD9C06C39DFF8198F4D7B|voice
+packages/core/audio/vo/ru-ru/vo/ss_civil_war_bad_guy.fev|6427|63C6D6E9B892DFF49D3468E1AD9CD0B5E63FC49A49CA3B9C143E9E2178884815|voice
+packages/core/audio/vo/ru-ru/vo/ss_civil_war_bad_guy.fsb|388416|27980D403BD429993DB9CD34435D0B0ED420430C474D6B1BAC798B2B6129C259|voice
+packages/core/audio/vo/ru-ru/vo/ss_civil_war_good_guys.fev|6541|EF41CFDC969290ABC2499FD51AD3F640362DDE6986E3F664403D1B3F02CC5105|voice
+packages/core/audio/vo/ru-ru/vo/ss_civil_war_good_guys.fsb|445824|B23D296971BFE0D7ABADEABA4B3074F3A933168ED6D1791BE59CF5C8FA9CCBE0|voice
+packages/core/audio/vo/ru-ru/vo/ss_cullen.fev|4904|DC7B046CCE7398D968906963AC0BF7115157485B1EF20D444BF1660A59C435C2|voice
+packages/core/audio/vo/ru-ru/vo/ss_cullen.fsb|309600|62D7007FF0C1DAF307882410779DBF3FFDD8F9005D3D0A7259C9C0620C2C2C00|voice
+packages/core/audio/vo/ru-ru/vo/ss_danyla.fev|5856|3A5620FC5CDBB6016CDEB699C9712A072CAAC7184347AD4E2CCC0BF3D36A1AAD|voice
+packages/core/audio/vo/ru-ru/vo/ss_danyla.fsb|394048|9676C121FA57D4E8700C4CA8B94AA847A98409E547A5AF89D438984DCA101200|voice
+packages/core/audio/vo/ru-ru/vo/ss_darvianak.fev|6148|C613187BEAB17D3C8AC4014C94B188565D2ED2D65FEF95F1235AF799884A099B|voice
+packages/core/audio/vo/ru-ru/vo/ss_darvianak.fsb|415904|9997C5B6AE716BCB58192C28EDD59292D0232DA55EB00966E675D0FFC3A20CA0|voice
+packages/core/audio/vo/ru-ru/vo/ss_deepstalker.fev|16689|5D888CFB153C9C19062A5B53D0307DFF4906BA4E6EF1AB862111DC3B3A749DC6|voice
+packages/core/audio/vo/ru-ru/vo/ss_deepstalker.fsb|148512|C6948FC41EB5DACD78AB138F7033702A710A2F90BF5422C1975516001C11FEA6|voice
+packages/core/audio/vo/ru-ru/vo/ss_deer.fev|6783|75199C78438D4482BA2D585F9A8238C8E543599CCE6093F3D18C53FAE015CB2A|voice
+packages/core/audio/vo/ru-ru/vo/ss_deer.fsb|73248|5E134969F302504CBD6FC430BC9CD4816BB7FAE6566E66DC27BE07CEB93E12F4|voice
+packages/core/audio/vo/ru-ru/vo/ss_demon_orphanage.fev|6702|C315A086680CE1B4445B44C0D334B51955DF0CD0D125DFDAAEBEF8F7686403D6|voice
+packages/core/audio/vo/ru-ru/vo/ss_demon_orphanage.fsb|857888|0CDF559B56BE1DF42D30EF3A46DAC26EF74747CB3A73E3EE156AB26FE59E4530|voice
+packages/core/audio/vo/ru-ru/vo/ss_demon_row_house.fev|6702|C064BD949DC63AD6D0D278F6D157F95DC9B276E2C573C1C7796C2210D43D5730|voice
+packages/core/audio/vo/ru-ru/vo/ss_demon_row_house.fsb|862560|5E87055A5AADB6D054A45C8A82CC5D54235B0E7B419D834F6C292D57DB04FC9D|voice
+packages/core/audio/vo/ru-ru/vo/ss_denoel.fev|3504|21597D6D9DCC7AB1E9962FC6473B982D461CE37D36D040E220EC44EF2A21447E|voice
+packages/core/audio/vo/ru-ru/vo/ss_denoel.fsb|96352|7ED3DE9478D77AA71F4978ADCACF1CB652F5346F61F98CA60E32D988D4FF924A|voice
+packages/core/audio/vo/ru-ru/vo/ss_desire.fev|6254|A73171273B429C16DFFF65D25E82D80410AEF97EEAAA8164EBC5E679CC86B339|voice
+packages/core/audio/vo/ru-ru/vo/ss_desire.fsb|629888|C175AE65D3303454467002824E37FBCEED50C587FAAD7EBCF682BA48FB883AD2|voice
+packages/core/audio/vo/ru-ru/vo/ss_desire_demon.fev|6150|82A68013F42FA742D6EB5D2173D973635E50A310B103C36C5D3E3D278E8FCD87|voice
+packages/core/audio/vo/ru-ru/vo/ss_desire_demon.fsb|689984|ED2F137C5B288421FB8740F40ED494FC0A1868B14793D7A482C3F72D577F3E45|voice
+packages/core/audio/vo/ru-ru/vo/ss_dragon.fev|14629|7CAA61B3E48C64E436B29AD6657CD7BEE5257D2FDB7E23EA409111D018EB5C0A|voice
+packages/core/audio/vo/ru-ru/vo/ss_dragon.fsb|165056|52F4C864704F890812A6C691EDED0A8A1035C6D6829B727B87F5D949EEF9F25E|voice
+packages/core/audio/vo/ru-ru/vo/ss_dulinforender.fev|3679|1CCDAC8C71A3A3660F107FA590E0A7F8580CBB7DB06FE10CEC941F9B5B4914EF|voice
+packages/core/audio/vo/ru-ru/vo/ss_dulinforender.fsb|103392|24C34EA68D7CE975244DAD5381BD068D83188C1D1B4A3F5C008BBEDAC426E984|voice
+packages/core/audio/vo/ru-ru/vo/ss_duncan.fev|5352|A1302ECF165AD7E771F1C2C3381A040F72DFBC5E9DC8C3004DF25531A8BCCF95|voice
+packages/core/audio/vo/ru-ru/vo/ss_duncan.fsb|419968|A71151916EE4D8A952B49D7CA4CADE2D4AAEED1A549C7CD26F8CAE5343289812|voice
+packages/core/audio/vo/ru-ru/vo/ss_dwarf_merchant.fev|3760|CE5E14B0974C4B946C047F51031C63A756C989B6CC0DF8373DFA75302F2729F0|voice
+packages/core/audio/vo/ru-ru/vo/ss_dwarf_merchant.fsb|123648|40D8029A726F63D85D0858F338D50BB7EC974446117692D4096DAE22B5D8D1BC|voice
+packages/core/audio/vo/ru-ru/vo/ss_edwina.fev|3672|FCC58A087CAEF6727C215A32546E65E773742A4BE15F3387041DE496AD6785EA|voice
+packages/core/audio/vo/ru-ru/vo/ss_edwina.fsb|156128|398449E96D481E43594951D104E6797C2CA93ABB09998F90DE7DF2408DE405A1|voice
+packages/core/audio/vo/ru-ru/vo/ss_eleanorcousland.fev|10343|25D439F7F95FA382BB3F0A3E37169DD34154E112C4137CB9C857572A2F5B290C|voice
+packages/core/audio/vo/ru-ru/vo/ss_eleanorcousland.fsb|912640|A53474994A103C1F26E5F65565AF70ABF4237521B37781F969057917FC628654|voice
+packages/core/audio/vo/ru-ru/vo/ss_elora.fev|5963|1D9EF0AA277C6E20700673809BBBC31E7FCDF0BE7F69347BE276E4CA0A54D8BC|voice
+packages/core/audio/vo/ru-ru/vo/ss_elora.fsb|380608|F44B92AB2B2F3EEEF2E925FBD388DEFBEBA205B398E8EE1408D52E79F1CD2869|voice
+packages/core/audio/vo/ru-ru/vo/ss_erlina.fev|3560|02E369F756CC3BB2723D474CA20A534677221A6C8C1E6BD96C234F9CC25A6B85|voice
+packages/core/audio/vo/ru-ru/vo/ss_erlina.fsb|112480|0FD32F5B6D2A0BBFFDBE7100F7FE282653A13D14F9A12F4942880CFA848D9D49|voice
+packages/core/audio/vo/ru-ru/vo/ss_farinden.fev|3594|54111B23D3D778F6CCC982686F381D0090764F53A34F6A30AB9506E064B76E42|voice
+packages/core/audio/vo/ru-ru/vo/ss_farinden.fsb|112448|C887930C919D79E34E37FB5FC48E98A7ED98C923CA73B67D3888E70382F236E0|voice
+packages/core/audio/vo/ru-ru/vo/ss_faryn.fev|5083|C490F52F8ADE5C09B15AA5A5A77A42F7C6C7988F9BBF46986DE7F0A1FF5F43B8|voice
+packages/core/audio/vo/ru-ru/vo/ss_faryn.fsb|334368|FC031B57AA441110E7164A360CBA3221B159D8D2A81F89ABBC917EED037D39CF|voice
+packages/core/audio/vo/ru-ru/vo/ss_flemeth.fev|4945|3A1DFB3879AAF92E6ECD8117353983BF88AF4D19D0E9CB75BC37132DE1728D8F|voice
+packages/core/audio/vo/ru-ru/vo/ss_flemeth.fsb|354368|093FE05AEFF9841449EAED9DC1B04C65A3303A09FED9749FD3462CF798000822|voice
+packages/core/audio/vo/ru-ru/vo/ss_frandlin.fev|9800|FA063CFAD2D6936AD67E1AFCB107372F9C4C2B116442B2B83034335070484ED0|voice
+packages/core/audio/vo/ru-ru/vo/ss_frandlin.fsb|852544|B36AF347D47EC1027672AD6DE7B7A585BC1579E8961619764E00EC3E63859D18|voice
+packages/core/audio/vo/ru-ru/vo/ss_gatekeeper.fev|6088|558C7B4AE9D325F171F944B78880C5765EA25188933291AFD19E3BDC236C7168|voice
+packages/core/audio/vo/ru-ru/vo/ss_gatekeeper.fsb|297088|E246AF7F1C081C8A66585A26EF9AFE62D79C1B86F896DC6A2A5E2A4FB11B73A1|voice
+packages/core/audio/vo/ru-ru/vo/ss_genlock.fev|16740|162F6EB57A872A2E43ABD9F7B169C5739CDFA3D5C9FEF74B7FDB790C456ABD8F|voice
+packages/core/audio/vo/ru-ru/vo/ss_genlock.fsb|450848|EC915167414BF66E4D9F9BC5A921F25FEA624EB1B496096E9ABAC3545EF6836C|voice
+packages/core/audio/vo/ru-ru/vo/ss_gheyna.fev|5968|99C04F84B2C5DB19D6E6F912A07977BAA16B11EEEEF40DA820F5EECCEB400FF2|voice
+packages/core/audio/vo/ru-ru/vo/ss_gheyna.fsb|361152|0694D3D2E874AFF55117BB9896F59A42287F649F281BFEA44F53C0AF05A92BD3|voice
+packages/core/audio/vo/ru-ru/vo/ss_goat.fev|6783|A3F897FBD0B50DD97BEC20C36E4EAAAF5A0A324B52655552F6C79A481F5263D9|voice
+packages/core/audio/vo/ru-ru/vo/ss_goat.fsb|30016|A92571E9711937D767E79FDEE1F2891276AB9BF5E5077445FAB8D4703FD0161D|voice
+packages/core/audio/vo/ru-ru/vo/ss_gorimsaelac.fev|10477|E35BBC45A9C1E9C624823ADBC3995C40184FB395BE1628F927FED58CE6EA1D72|voice
+packages/core/audio/vo/ru-ru/vo/ss_gorimsaelac.fsb|866656|BD242D8872BDEFEE44616933DDDA16B11C60B265AF4DFF8EE55C288946572A8C|voice
+packages/core/audio/vo/ru-ru/vo/ss_grandoak.fev|6398|7F2B1A6ABD28C058927C83AD64052B97E9CF8EB186DCF2DBD2D613F416DE82C3|voice
+packages/core/audio/vo/ru-ru/vo/ss_grandoak.fsb|908160|0D74EFAC050C7D5F4695E162108DE99333DBA0F82ACB6BD0F578743DBAA04493|voice
+packages/core/audio/vo/ru-ru/vo/ss_greagoir.fev|5160|400291DB1C88F7A7677F9A7870BBBD90032EF3E3902DFBB7AC49AF8AFCF9FE73|voice
+packages/core/audio/vo/ru-ru/vo/ss_greagoir.fsb|352032|3C575BB874D1EBA7CA87BCD2677C098B41E1295AB8EFBFFC41BA301C11BF746C|voice
+packages/core/audio/vo/ru-ru/vo/ss_guard.fev|5908|C8FAA3AF17FF60F00D950070359B6BD7F23F46B54B54790672B5A553B57FD419|voice
+packages/core/audio/vo/ru-ru/vo/ss_guard.fsb|317408|F8477C85A57805C416CAD9AC052782F344E2B2F2FD334148920568CBB08EA9A4|voice
+packages/core/audio/vo/ru-ru/vo/ss_gwiddon.fev|6085|81BED4071B5D850C518F0BCB7174053AF656C465FAEBB0C911E7C483DBB593BB|voice
+packages/core/audio/vo/ru-ru/vo/ss_gwiddon.fsb|424512|7A801E7A49B7E1CEA16B70B670AE5D581E5808082E962ABE8FD481BA15E8C9A9|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_female_high_1.fev|3843|5FEE0961B2E768C835AF2594EC22DDAD7005BA87918E1DA147938CC4E6B37E68|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_female_high_1.fsb|124448|AB02FDA61F87050D60F226E3D325C7856D8AD2A0F5F2B12A1AC3ACFED66B6165|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_female_high_2.fev|3843|84CE5E28EBDC01A159B17D08E7F2082FDF60774AB699C27CD97A4C3B2BA3D2B4|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_female_high_2.fsb|117440|FA30F1B9980D6A22622DEE2C6D876C7F4EBCDD1362933D8776DE95944AAE70CB|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_female_high_3.fev|3843|C10781A5043B08F04D1EE80B0AE98D279F711282F13A7BEAC8AEAC0F40EC29E7|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_female_high_3.fsb|92544|2D68615244AE3A83052334C38AE821BC6FB59121F4CD63105ABE49771579E050|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_female_med_1.fev|3824|D89D64059F4EDB3FF2E96A01A666ADA9F64DCB6428D2B44B255A19A2D264B485|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_female_med_1.fsb|98016|04F98CA7DAF68189B55F0A867E72890AA6B3D321022D5DCF626C32F4D8DE040B|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_female_med_2.fev|3824|0245FDB6C2C64F3C60C1B0BE653A7C8FEB6A5565D2C0ACED685BE0DC57E4E09F|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_female_med_2.fsb|113408|705DBD60C06893F76EAB09B7797AA7F68601EBBEC34513EFCA973FE9AA57A6E3|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_female_med_3.fev|3824|366BB41C1D4A6345BE11295151073D6162F525161E82CCD483D952DDAD54D981|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_female_med_3.fsb|59360|9A233779E334C5AF4C61449BB520F2249B5EC4A99025CBE12C2117883D4A0BF2|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_ghost_1.fev|3824|231227EF87542F960A8297C6E22F8F1C3B4904C0D9D8D9B1DD7C6732243A971D|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_ghost_1.fsb|284480|B713538E7AD7CE91AE7567C0BEAB4C73EEA8AE1033A05BE9A764498575DF5ACD|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_high_1.fev|3805|2E013C57EDCA266DABD671E0FC39DE3D8F5D174E4777CEF201AA4D275E875E93|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_high_1.fsb|82720|ABCE345D5E48BBEBAC53DE9DFFCFC13CF5733D8E0B7F07015248C5D928F0C79E|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_high_2.fev|3805|6C09F32753C65F0C1D6F14C117B469CBEE02E052011E8D04491D2859CC05BE55|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_high_2.fsb|108864|D1CB469E5401AB4F7A19211B5651C842F68ED108931A7D37FAA428E0CF4981EE|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_high_3.fev|3805|B3629B9CF245A72D49F21B239B675E86F3D66C2AE21E79E8AC449465CA553708|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_high_3.fsb|92544|1BD25D5DBFCBE542FBE8640E59C6E869B2D9E81454981BBF233DFBEB45607AAF|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_high_4.fev|3805|C1CB9F289E372E8C0C54A41E43F39E247FD080ACA5278D421D518FEA8A147623|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_high_4.fsb|59168|14130F5D413AC9021AD064B88AC02AA3D11409F8BE28569A279404CE1CB803D1|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_high_5.fev|3805|5FB10B10DA0326CEC891302AF5DC9B36CCE5B490A1EF7E2F0235A2E5E3DB4C4C|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_high_5.fsb|104704|3AEE74F83F91DEAAE9DFAB2DBDF07F2F2734F97057827A2B320597EE69C1DCA4|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_high_6.fev|3805|6F267BE2D8771C8D4A8C3A8D516E9BF2BCB8889B9DF4830A8F2AFAC77169C9EA|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_high_6.fsb|87456|D5A48AC6530D083ED04F08AEA280B88A2A8173E1691B1342D02F22134FBE0624|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_low_1.fev|3786|0BBCFDA63897479877E25783CF960A85ABD55EFE519889AE281573D8B62427EC|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_low_1.fsb|106880|AA2661572FBFE22071042197F99AFDC6F4740FD29CB4792BD3C3290BF779B77F|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_low_2.fev|3786|E630230CE4B26C46C335AF1C02C2B9F148DAF3B26390E234AE9FBED4EE7A24B9|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_low_2.fsb|96576|23343C29B602CF3C5E57D9FDDCA2CF77A025E87EB4B254FAB2CC7B5ACFED4C15|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_low_3.fev|3786|AB492A62EE24AAF952DC60E42F8E67A7508E22EE5411BA1E1567079E9AEDE6AF|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_low_3.fsb|128736|41B6A83E9A091193D0F64BD2EDF9E355554BEB616C7E5F0EA1E19736C5E953F5|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_low_4.fev|3786|EA1155A3BE3B9912DB1DB2992A0558673D031A1112F46D4B5D637F073C46E4A1|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_low_4.fsb|78784|A6B8BAD1A63F4EC6258EE2188425DA115C951100CAD609F2C4CA79C362025263|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_low_5.fev|3786|024DB9EFAB83391BE333438F513E7D687BDADDFEA0770B7ABDDA1429B4C46D9A|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_low_5.fsb|98240|A5C82B2698CBC9698A7D9DDE91E7912E08BD43C49EBD0C532085D07117337860|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_low_6.fev|3786|B209A0211B07A93141560C5C6062AAE6C86705C0EE69BED425A754672F87C2ED|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_low_6.fsb|104256|E321FBBFA22CA33D6C4C2F3CAF37B4BD274191BAF6D09B401964A29B050D0FFB|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_low_7.fev|3786|1EE2AE333778F5736DB46C3E93DF29814CA5DB2A8CF2D378C6BA2C8CFAA37BE2|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_low_7.fsb|112672|947DAAF3AA11BA02297F2EEB022F314AB1123847CC210F55FE3690BFA2715655|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_med_1.fev|3786|74E5D3BBC738E776A6AF3685A8567F79D28480EED3EEFE7B50E4B8CB0CB3C324|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_med_1.fsb|105216|5CF39B613B60F060FD3705D8826E37AF6FFE605CFA970A548C24A539AB5CCC36|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_med_2.fev|3786|7C24332B37CF2E85F35D05963DAD1FD3BAB50955BA32D8A7CF16825A030D9119|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_med_2.fsb|100672|6A4DDBD5F14858F2460BBEADDE6C7EA783FE99391F74D392EB74E30B37C7ACAB|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_med_3.fev|3786|1362327728FFA9533F9371DDAE945706F6492554D23BCC64C183B2EEEC6D9213|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_med_3.fsb|97600|8628D10A2B4F0F3E78B182E4C1C394139D503B794B48892527FA9411B893B68A|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_med_4.fev|3786|DBC6C38071EFE6E21B613824DEB1AA79E2C6511C90375E5437A11006DD79E76E|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_med_4.fsb|108608|B67622A25AA73F54B3F311F55D7FF8E646D872A59B22920D12C87AEDEC5FED5D|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_med_5.fev|3786|222B1493D556D5E38BF535F01D1F3A1FB1F92648AAFABA25D7D244EE6A3EABC4|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_med_5.fsb|103968|80080E6C0AA80D18D6B4A55743B49EA5A038C0CCF0B6416A5A75E65F6C97D22C|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_med_6.fev|3786|E240F79DF8A545D403A4B87E03880E9A880C54FAE6C81338356B228475F553A8|voice
+packages/core/audio/vo/ru-ru/vo/ss_g_male_med_6.fsb|95424|59E1265DBAF9DD8B6CCBFC29963273C0EDF037EB18FFB80916BA69D0E4D5B2E7|voice
+packages/core/audio/vo/ru-ru/vo/ss_habren.fev|3504|033B2969A6D7464626015E17BA55DCF29ABCBB84BB9D95044CB577C457750DA5|voice
+packages/core/audio/vo/ru-ru/vo/ss_habren.fsb|80256|2D461BACBF18281AF501D5A7E072877F9A1D74B41C343C274E77B724BCA51121|voice
+packages/core/audio/vo/ru-ru/vo/ss_halla.fev|6900|D494CEB639EE4D9FA53A8979C20F3005FBF9FEFC6773754F9EADB69C7789B429|voice
+packages/core/audio/vo/ru-ru/vo/ss_halla.fsb|34048|F85CFA2027F2151A66A25A19C9333187C581C8EF21406A76BBD2E439D0AB7F45|voice
+packages/core/audio/vo/ru-ru/vo/ss_harrowmont.fev|5128|1409850C1B8A48B6F183B49F3027AE978EC5D4DBA763D9B2EEB0AB02F2826583|voice
+packages/core/audio/vo/ru-ru/vo/ss_harrowmont.fsb|298976|36347FB390C515D802415457DE9F9617F86CA92B8C6FE750F699181457579E6B|voice
+packages/core/audio/vo/ru-ru/vo/ss_hespith.fev|3634|9D0FB8BA9C070F64E5DAB5D5FE9146622B69140A01BCBC2AED5D4547797A40A9|voice
+packages/core/audio/vo/ru-ru/vo/ss_hespith.fsb|168320|875337A96969A27B82648CA18E0543178BADD6A5C3BD716B734A0E6EF0630768|voice
+packages/core/audio/vo/ru-ru/vo/ss_housekeeper.fev|3584|C10FBE10353225765EB3815876991BCC1EC52C121210AF133517565A4FA165DF|voice
+packages/core/audio/vo/ru-ru/vo/ss_housekeeper.fsb|117920|725D0852244AA1149AAA1D246F55496477BA3BFE0A8796D67A577B2050926BA1|voice
+packages/core/audio/vo/ru-ru/vo/ss_hurlock.fev|16543|4A4EE8E7190D074BC355FFD8A8F5E941823C40AD61E19ECB7544F42F3D9FBB38|voice
+packages/core/audio/vo/ru-ru/vo/ss_hurlock.fsb|352128|B7B0247019DF181358DAAC11B36336C15B518BA66BF7F41E55DAC67448F295A2|voice
+packages/core/audio/vo/ru-ru/vo/ss_imrek.fev|5908|8C457B3ED3650F3F5931CEC3F9F7EDDF2F86C38B90A8722BE207276CBB265150|voice
+packages/core/audio/vo/ru-ru/vo/ss_imrek.fsb|496608|FA8BA70D2162A6351098A665435C43CD5C7367D2B568B7D84D397E26F11E1A43|voice
+packages/core/audio/vo/ru-ru/vo/ss_irving.fev|5016|2C752D6FC15DA84177ACD4A54375361C5F17C18AE64FD1341D0E874E9C8BD594|voice
+packages/core/audio/vo/ru-ru/vo/ss_irving.fsb|535520|520CC3BA453902222FD6E8A8CDDB924064B18A7347CEDDC2DD24197A357B60E9|voice
+packages/core/audio/vo/ru-ru/vo/ss_isabela.fev|5857|706D3F3A9296FE4B05534FE275514ECB578F4D9007D2300D0BF091FACE179193|voice
+packages/core/audio/vo/ru-ru/vo/ss_isabela.fsb|387744|95A74847C74EFBB7243ABAAADB14F03C2072D5668150E31FB9089049E802AF83|voice
+packages/core/audio/vo/ru-ru/vo/ss_jarvia.fev|5072|381742EDC731C6C683475989F8855347F9324086167377FFE353D5521A2B5543|voice
+packages/core/audio/vo/ru-ru/vo/ss_jarvia.fsb|413152|E55DA7859FA21523ED1584EA061220E02FE79B7C1D3F2858CFC852305900FFCF|voice
+packages/core/audio/vo/ru-ru/vo/ss_jowan.fev|9318|FD8398613B7F9EA23596B19E1661C2B7BFD44BAEE84CE180E3CB7651864C699C|voice
+packages/core/audio/vo/ru-ru/vo/ss_jowan.fsb|730272|462517EA8804AF44BC9D76C59CDB6AE2FD7D80C25B5E36A620BABBD79558336A|voice
+packages/core/audio/vo/ru-ru/vo/ss_kardol.fev|5968|7CF8C72E0FB2B865E8A6F63D0285BB39D994F1B7FF961B2FC135529F92A3EA3E|voice
+packages/core/audio/vo/ru-ru/vo/ss_kardol.fsb|357248|5AE6CC22F1844B64BA74FDD2B648F3A906962C276538328CAA256143F30CE60A|voice
+packages/core/audio/vo/ru-ru/vo/ss_keili.fev|3653|9C87E348391FB171AAB9D71A08B7F77DA7C3B7E28E5629DF96AD525185AA9080|voice
+packages/core/audio/vo/ru-ru/vo/ss_keili.fsb|173152|25E550B31320D98F198493105328FA0A15E34AFC69FF62128A34FDD41B314DD6|voice
+packages/core/audio/vo/ru-ru/vo/ss_kolgrim.fev|5914|9E981A7C692789EF984ADED280A5DA3475F91725542AEDC3341738369A6DC68E|voice
+packages/core/audio/vo/ru-ru/vo/ss_kolgrim.fsb|460928|3161AFD05DCD1551CAE1B385A79FB5451257BD85155AB5F1CBF74BFE5B7A5737|voice
+packages/core/audio/vo/ru-ru/vo/ss_lanaya.fev|5856|3F4770AF9197002BCAFC34DD5B624D37235CC09C225807C9BCE72BB4BFAC7E6F|voice
+packages/core/audio/vo/ru-ru/vo/ss_lanaya.fsb|385152|7BD323FF317157C1F063627830E58ED6E6589161B63CFA93EC2DA6AFF9108601|voice
+packages/core/audio/vo/ru-ru/vo/ss_leliana.fev|13495|9EB20C5C86D41A4F03BFD7DB1231C8619DD504054917461A4626A502D070908B|voice
+packages/core/audio/vo/ru-ru/vo/ss_leliana.fsb|1507968|FA216C8CAAF9ED2B9663D4A1187C3E89B5EB7FC10E62FD1D438BD7578957AB0B|voice
+packages/core/audio/vo/ru-ru/vo/ss_leske.fev|7503|DC5DF4FA44A063DBB44F17426C043109AB147C3C2F792F86D423AA22CACD7F46|voice
+packages/core/audio/vo/ru-ru/vo/ss_leske.fsb|685792|5E8F87FF04FB7F30DB5431D98DBC2129CD12350FD3C4385DD9E552F917C0628C|voice
+packages/core/audio/vo/ru-ru/vo/ss_lily.fev|8170|7F8D8A0AE89A4306BA1A2702D7E864B57B086F3764597833DB3251E561167052|voice
+packages/core/audio/vo/ru-ru/vo/ss_lily.fsb|910624|7D488372C74746419475DED5575466ED0228DC64B092B37678EC81DE4380AD80|voice
+packages/core/audio/vo/ru-ru/vo/ss_loghain.fev|12811|086B642BF0291E8BE412879F702006BDCCBDA54E2F3FF7E563CB2DC03E9FFB74|voice
+packages/core/audio/vo/ru-ru/vo/ss_loghain.fsb|1393696|802610A53345A18B73DB071DAC8667C3E007735B52232D05610C7018F89C8B85|voice
+packages/core/audio/vo/ru-ru/vo/ss_lordanwerdace.fev|6514|1CF56ADF7E230D21978C03BE7092269EE43DCB6DB637D174A710E9C5A7286ADB|voice
+packages/core/audio/vo/ru-ru/vo/ss_lordanwerdace.fsb|486624|9E94BFED051DE94E884F3B9001D5C34D5DBC6D7195510FA7F5C1E1543D6128AD|voice
+packages/core/audio/vo/ru-ru/vo/ss_lordteagan.fev|5248|A8C973EAFC7DA2E99B07A4EECDF7E742762CAEFF4213AFD2F4D18AEE41C9C56B|voice
+packages/core/audio/vo/ru-ru/vo/ss_lordteagan.fsb|268256|099036B691B41DF9791A40A4436DEAFF8F7A6B8873171F077E320EDA5E8F9390|voice
+packages/core/audio/vo/ru-ru/vo/ss_lucjan.fev|6024|16249843A20E7F3A1F0CAB4959B4C41C31059A2C585237D833E3557631175A53|voice
+packages/core/audio/vo/ru-ru/vo/ss_lucjan.fsb|406688|34E719542A5E5B245659A095FEA20B3BFC1FADE0024154B9086EC81698262A75|voice
+packages/core/audio/vo/ru-ru/vo/ss_madhermit.fev|6207|99BB55B68848C352E8928A7E805ABE6D538EE5A1C5E6BF2FBBC0C8CC87C0A560|voice
+packages/core/audio/vo/ru-ru/vo/ss_madhermit.fsb|650912|267669C9CC46F06B52E6EA47CCAB290B355039E8FC265A10C36188D130BFBB97|voice
+packages/core/audio/vo/ru-ru/vo/ss_marjolaine.fev|5308|0AA631E8BFD537CB04DACE0F76F248E56CB5E778D8CB2CCEBC236B34BB656972|voice
+packages/core/audio/vo/ru-ru/vo/ss_marjolaine.fsb|312736|97008B27E01D58674C3377C9D8498C1B888E8DF79AFF6819A2C73071FC388FC8|voice
+packages/core/audio/vo/ru-ru/vo/ss_merrill.fev|7453|3B73837383B524BB670ECFE13661BC9E543D9C83ABF25809A1B6A0F6BEA4BD40|voice
+packages/core/audio/vo/ru-ru/vo/ss_merrill.fsb|534624|9DD8A7B5905C094122DA522EBCCA6A917A7D713E68B1A8276D55FC84FC7D2D38|voice
+packages/core/audio/vo/ru-ru/vo/ss_mithra.fev|5912|2EAC74DC8CF403587D058D43FF76D3536043DBD92B9350D27CB23D54F2223AC3|voice
+packages/core/audio/vo/ru-ru/vo/ss_mithra.fsb|359328|19683F77AAD69A06C77D9490DE3220BF8766EADDE8ACEB5B6EC20AAFBD5C2C4C|voice
+packages/core/audio/vo/ru-ru/vo/ss_morrigan.fev|14150|22C54F2847E13CC34A5C5D33035E3E71B5F4E01DC342D05AAC767E8F929C2E31|voice
+packages/core/audio/vo/ru-ru/vo/ss_morrigan.fsb|1638304|E99E942FC544AB675A6B78EC4E991F8DE4DE8EC1549167333DF7F2A22D346E74|voice
+packages/core/audio/vo/ru-ru/vo/ss_mouse_new.fev|3965|E0ECDDB3A0A95B3A5809F8586E05F996AB33EB55CBB5D6AED4E70255DABE8F09|voice
+packages/core/audio/vo/ru-ru/vo/ss_mouse_new.fsb|120032|06D8C1134513688E8D2956C2A281813B2BC19687A06E4430447CA00B47670829|voice
+packages/core/audio/vo/ru-ru/vo/ss_myaja.fev|5908|096CF9E362556C59AD0C61D08C898FB51F02BBE9CCBA61225849F6A41FEC5E76|voice
+packages/core/audio/vo/ru-ru/vo/ss_myaja.fsb|515936|47119364ECB7207E703DFDBEEB029CF17CC62DC3D20A7506EB48D3D2F0088D69|voice
+packages/core/audio/vo/ru-ru/vo/ss_nigella.fev|3577|7509FBAED7A8452509638F7C4483AB7E1029A8127D380339BFC0E613AA94D4CD|voice
+packages/core/audio/vo/ru-ru/vo/ss_nigella.fsb|100736|642E13F204A1BE888197CEAB1746F30B3718BBC2865ED34683EF68FA1AD27FCD|voice
+packages/core/audio/vo/ru-ru/vo/ss_nugcatcher.fev|3628|9EE7FC3681DC801F1A95076B0D4993C617AB5DD3E495891DB9C0B2447CF6F3EB|voice
+packages/core/audio/vo/ru-ru/vo/ss_nugcatcher.fsb|93568|AA7F566AAC9AFDA68DBE2101D177C89EA4CFBF420D5B90D03BE451E08EEEB8A8|voice
+packages/core/audio/vo/ru-ru/vo/ss_oghren.fev|13528|A3965146FC7AA041DB140C238A35BBE0C461000EEFC41C2543B994A9A33E7EAE|voice
+packages/core/audio/vo/ru-ru/vo/ss_oghren.fsb|1818112|AA32B9018C768EC03750391C473ADD899B055F31441D4ABAAF5E9814D73C16B5|voice
+packages/core/audio/vo/ru-ru/vo/ss_ogre.fev|16555|1DD89C14D32CDB02D11129681054F4EF50B41F8EF1D0716FD41FF5CB9410642F|voice
+packages/core/audio/vo/ru-ru/vo/ss_ogre.fsb|590304|6383741A934C4073D0312041F410AE4367EE521D7FF33151052B455E9CC9C202|voice
+packages/core/audio/vo/ru-ru/vo/ss_panowen.fev|5914|463E85BD71AC08FDDC34AA4CF999A449D507F7DF726622541770F7BD8F87DDF5|voice
+packages/core/audio/vo/ru-ru/vo/ss_panowen.fsb|360096|F7E524DA4DF73836BB6EC6B23619FC3CB763F00BCAE9EAC572E7D3D8621DA626|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_fdwarf_cocky.fev|13138|1822209BCEBA19374EA612DB4F6EB45486E6C91B11451DB0A0A5BC64FDE0025F|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_fdwarf_cocky.fsb|1292512|3451698D2AABFCE1CD29C14FED74C62A0C8755B2D13E5F08ABE15151D1784C0D|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_fdwarf_exp.fev|11932|24FE11139A281BF309C653591600D96B3CD4C82D9B6C9F81EF919A33169D6391|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_fdwarf_exp.fsb|1097344|592E41A53E8905DF700EDE83D021D97EA89F3F66B92029A40FFB4E4B520738DD|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_fdwarf_smart.fev|12683|57B9D8984F19F411FE1853368EAE178A1BED030255D9F5E52E1D18D99E81965F|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_fdwarf_smart.fsb|1103232|485CC546FF37B19D9A5FA5CAB6A6F0515365B66E346FD8F7D23E7AFF041B7F66|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_fdwarf_sultry.fev|13300|CA2EB813883246E20B601EC1555290E73F00D591926321E68794A2D35AE8B8E2|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_fdwarf_sultry.fsb|1393504|48BA612C5C17A508016CA2B55937858F90E3EF323C8A08E1DFB8196A4756CC56|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_fdwarf_violent.fev|12457|C23D7EC98E12427C3B91AE93652F0D86D7A1B184FAE243C2C4825D548A50E0DC|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_fdwarf_violent.fsb|1360288|9C8EBBAAD76D4E30AECBF7ECC6556C0A97991194FBA21D78B8C3EA907A00E3A3|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_fdwarf_wise.fev|12848|277B9DEEE37480BA4167D114A23D514F3FCB836FFBD5BE59F3E3C6F89A3D1552|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_fdwarf_wise.fsb|1105760|62812DCE0D58F10135677156FC9738AB8F492386FA57C173E797E5CDF5ABF1E2|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_felf_cocky.fev|12814|1A0ADF6ED872A66945459DC4F5B475C117BD2A705FDE0D8B9A55372B1843B5A0|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_felf_cocky.fsb|1267456|4114DB7BA181D7DDD0EBFF7F6A6E72D59510B792C712907586CA949C44D3378A|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_felf_exp.fev|11575|5BD34115CCB552E35073595BD64923559724CD90F1D3EA250D15C05FA86347CA|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_felf_exp.fsb|1253024|992E56DD1A2AFFC6CB67AB54E3C8F48866FB628EE956844391FA664D56870234|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_felf_mystic.fev|12464|BD90249D3613F02BB75D7899941EA5BA0A5638E1D31921C6D83C075E99F3F0D8|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_felf_mystic.fsb|1155168|E0F07668B3231A34E3646CAD5AC451B8EE4C984464E88C1E9DE6293B7BBB578B|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_felf_sultry.fev|12976|E55AE82B53667DDD6F2A7AFFB0D186D42F900AC17DC7672F97B9D6EED9FD22A5|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_felf_sultry.fsb|1309248|44395AD025551DE41382DBBCC5647B8E65DABB408E12E18CFEC86AF3CAE31017|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_felf_violent.fev|12163|3CCA19FDF9BD5FE2D3FA0392F435EB8002A91B490A8D10830FF855C571953715|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_felf_violent.fsb|1371776|94EABF8DBB5A7F6BD6DF70C8EECF6286E0A3ACFF36F9F83D8DDEC606FEECD1CC|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_felf_wise.fev|12528|081E1B1239BBC447A74B7DCBE679E6E723949CD2AC7BD868870BADECD1DBA513|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_felf_wise.fsb|1087584|441EDA8336F095BF6D16EE887594ABEDE5CB83CCA12236D32A62C22D737EE198|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_fhuman_cocky.fev|13138|8158DED40B1BA7552850229596AEFB32B6FEEDFAD4C6E92AF0410A0D9DE3138A|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_fhuman_cocky.fsb|1288544|753D372CE14059D95802E221F31D384DDA3E72B983E5E7C5B87A8D9D2CFE5713|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_fhuman_exp.fev|11617|9AE097A4B435A4EA04002C4284D8FC7347AC7CE3116966F0E4EA60122F85CF1A|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_fhuman_exp.fsb|1059456|D024186F68B6AF2BD6D05B5D6D6FB644F168677E71D21120CCDFEB53ABAED55B|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_fhuman_mystic.fev|12904|4F2B89529EF2D3604367AC0214C8A400C6FDE0C3F0A8371FF9D856530576C7AC|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_fhuman_mystic.fsb|1203488|91F569F1FCC2A3CCB87881E2CCBF619013338D9D5203AB5C1A3423E735E37FA0|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_fhuman_sultry.fev|13300|03F4837771CFC2AA07D399FA13BE6F8274BF2AAF613E05476FD4004EDA44A781|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_fhuman_sultry.fsb|1426432|4A7690E689F57253C2E69BBBDC691ECE9077B3A946F0204F31768C8C95F95F5A|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_fhuman_violent.fev|12457|16DB365247B141B5048DE0145DD0A7163A517FD321BFD24155D57E477BB50FA2|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_fhuman_violent.fsb|1280192|7CB873B888EDA1335425A0F17CAF3D389870FD09C13C573066C0385084A6F7B2|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_fhuman_wise.fev|12848|460D884E801F0FAB8D4607C2BB45D7F527F7D7DBC631E58B8619B9FA490D8E32|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_fhuman_wise.fsb|1097888|CAE59564C99632A594B3FF345428992DB87B305E737F5A5CC255214E5728E855|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_mdwarf_cocky.fev|13138|44DC6AD0AB603A5575A3655CBFF6892E027A8DBE2F302F149BF8B523DC46E6B4|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_mdwarf_cocky.fsb|1350752|8011FCF0D867A486A652D104BF132F5A71E9AB113A55F4109CB6AC2B6BA7FAEF|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_mdwarf_exp.fev|11932|DFC16DE73B3966E18A54B09099ADC77A6704BB1179B8B60EA686AA9968F132F5|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_mdwarf_exp.fsb|1347936|9F9B04F1CFDD9DD1469AC04E67ADD257A77D6EB1376FB8EF297059696F283AB7|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_mdwarf_smart.fev|12618|BC9220BEE34AEE1671FD4B6BDB3E628F7AF452858BD2005C98D49453D8EE4E2D|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_mdwarf_smart.fsb|1299200|58F706B258D58CD3C95A8E84D5B88ED19082CA0747207F94E0B1F3DC8A84E062|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_mdwarf_suave.fev|13138|D67B8318C9373D16F5A56400F262C0C67A3A9FD323A7C94FF0AEE0242051576B|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_mdwarf_suave.fsb|1548448|73E257CA02DE4AFEF7373FA0DE18DDE83419C573ACE7ED9A31D400A9ABD3AB78|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_mdwarf_violent.fev|12457|0301FF0E6D25560441995914BDE7E9A8A759B4EBB9B8B5BF3577B0EBD7777C84|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_mdwarf_violent.fsb|1374944|0D3A00D5B9CE1D8773A97C56897F9F10EEDEF2835F792530FBC225BD4A0663AB|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_mdwarf_wise.fev|12848|7635D727883FA32C4BD8F78B8B7CE7CABAD94A03C4E9F7874A7F54AB8B9E90EC|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_mdwarf_wise.fsb|1446592|3D8AC1C157718AF6AE91234289A3315E11AEDD0DCC918E9993BC3143D47DE965|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_melf_cocky.fev|12814|A1F80777A69F9834CF0172D22C2CB1A07AC0DCB1AA3E53A5BC769F96C8D5E0F2|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_melf_cocky.fsb|1340288|5B0969B25867BBA9CC29F0222370D0728FA890B9D2DA9DFA876F4AD6103A7DB4|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_melf_exp.fev|11514|D76DC138DF85D2F3093A019F50FDE20C94B771865251E5740CB9CEB487EBA6E8|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_melf_exp.fsb|1231264|249C9532F2A79FE511715C7313911876DC1A54E577DDE3C8ACBE859C254F9588|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_melf_mystic.fev|12592|FF36F99175F67E721BA84B0F4CE6E5D1B29BA729C8631E613891CC3166CF2283|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_melf_mystic.fsb|1168032|A269D472F6EE9A2949994D11381E4B6E982EBA2F41731A4B86B99EAD8B208CE7|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_melf_suave.fev|12814|5D7AB76440807F540D1DA7DF75A475EA0DDDD7224FAAE550F12ACF22761DC74D|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_melf_suave.fsb|1168736|DEB1C888CA400A89CC30C3FE86A4B69BD1346E195D43B54201E4F9730A8231C4|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_melf_violent.fev|12163|AA68AEEB60FD8AA85BBE1BCADC1F567A249AF4FB2E47CCC731419E090035D773|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_melf_violent.fsb|1159680|D0220B39448AA3D86BF9A4D02E11AD310656E28555211626FFFD972FF83FB0E3|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_melf_wise.fev|12528|A5F8AD529D0577E0412C131BC4E7EEE1418DE46F5006C0CC30BD08AB26612747|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_melf_wise.fsb|1021728|F849D701498703B541414F8B0790C4F62F579530AA9EA8CD8C82335032084F6C|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_mhuman_cocky.fev|13138|694039AF0911F6D8D6EF25155CEEB9959CE472CE87E5C6D01B3AECB77B0D0A38|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_mhuman_cocky.fsb|1258592|E192493C6CEEBBC987A7BEF6CCBBDEA7D734D019A353575B337BF2205A862459|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_mhuman_exp.fev|11869|457AF27F37AE5A9F656BCDC72E548746C520CE8C85D8580621B76F754F2295F0|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_mhuman_exp.fsb|1222752|50FB41AA3F26F7EFACA26A0F0E5364B64310EEAC1E63A0981D244DFFA893253C|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_mhuman_mystic.fev|12904|37EAA551D2AD1085C70AF435CEB61C0F7130F09F6B88D54DE679171D9F76C567|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_mhuman_mystic.fsb|988128|5E56048A473C03EA4DDFCE4524DB72B0DFA84AEF171591323D30F2A64C25ECF7|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_mhuman_suave.fev|13138|747B662AC3C06E558AE9B501B99020AE81C0A8273E4258727C74AE8BEB1542C9|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_mhuman_suave.fsb|1193888|9A02D1425531F419924AB278E03C3DCCF0E84962EA3327D558CE3D080EED4A72|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_mhuman_violent.fev|12189|130294E06A1E6B0E1A813BEB25F8FBF4277D9FDC0DE0D24D68AAC989FD44B854|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_mhuman_violent.fsb|1270336|876253DA771FD8E89679EAF63583821E4B880C70CC38D4CAD8810DF08C1F3EED|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_mhuman_wise.fev|12848|6E9A4E5632C3099FE5C433147AA80F8DF71ADA273CC3F8FD963EB081449EDF97|voice
+packages/core/audio/vo/ru-ru/vo/ss_pc_mhuman_wise.fsb|1114368|CA254F2417D81B9706F0D818C619E3C1635FC6EB506FA3E0D3D87660861EDFF8|voice
+packages/core/audio/vo/ru-ru/vo/ss_piotin.fev|5912|CC5809A59644FF31708DAD4520839B493D06D7EC3EB76124D32CE11FD599ED96|voice
+packages/core/audio/vo/ru-ru/vo/ss_piotin.fsb|303104|DD3C1A2BF9410C8122C3E07DA62E1AA4D817089F4888C4B6181A63EB238625A0|voice
+packages/core/audio/vo/ru-ru/vo/ss_pride_demon.fev|5913|0CC3B70C6E4050C61BDEFBD786B2378994407817F415209BD68082EF73A9EC70|voice
+packages/core/audio/vo/ru-ru/vo/ss_pride_demon.fsb|697280|58CE53B8B69C6F556B61B729008FD6A69F25173F064C73C49552AA77917C36A1|voice
+packages/core/audio/vo/ru-ru/vo/ss_rage_demon.fev|5898|461FC49E7606856D60E4214067205AD60C3AA26BE52A905C4C55842CB2265565|voice
+packages/core/audio/vo/ru-ru/vo/ss_rage_demon.fsb|601152|3A8588A3220A5B352267918BEFAA2DA0299EA93CF7C02E58BC7489EBC94F2B76|voice
+packages/core/audio/vo/ru-ru/vo/ss_ram.fev|6765|913FA88BC0922FAF804B103F98057FFA9B8BB803B699AD17549D1A059D0435A6|voice
+packages/core/audio/vo/ru-ru/vo/ss_ram.fsb|31520|1C116D0C95ABAA62E08373A5371226A557AD9730B1D8C7C8C59A56DBF7D408BF|voice
+packages/core/audio/vo/ru-ru/vo/ss_raymond.fev|3520|9CE476D8E078352F0E9E05D6C68B7C48107B8775A72B0702DD81586BB3F770E6|voice
+packages/core/audio/vo/ru-ru/vo/ss_raymond.fsb|112448|98FBB94CAE3EFF499ADCFA341ED81B8B6F8A7BCDE1CEEE220A86944AB88BE3AF|voice
+packages/core/audio/vo/ru-ru/vo/ss_revenant.fev|17370|B761ED4EB4ACA0C179C7E85344530B85CB2DAC4A034B3A8DA62885DA56287627|voice
+packages/core/audio/vo/ru-ru/vo/ss_revenant.fsb|214496|8F7ED58B757CF41B678027B60FE223870C13EA6B4BF711E6F7F429EE6D19CFD2|voice
+packages/core/audio/vo/ru-ru/vo/ss_riordan.fev|5287|BB497D28D81EE417B7215898BBFA64E9973AB8803026C114B86EA16CB287A62F|voice
+packages/core/audio/vo/ru-ru/vo/ss_riordan.fsb|309952|8BC2276BF2CA40DBE5749C75903BB561FA3B4E3722E673746BA715CF9A6DC92A|voice
+packages/core/audio/vo/ru-ru/vo/ss_roggar.fev|5856|4A407DD42F804C94846EE428B3F0E376A4FFE674329F478DC29294C4CD369DB9|voice
+packages/core/audio/vo/ru-ru/vo/ss_roggar.fsb|427808|AEA158E8898172ABEDB659144A4BCAFCA2196390D764E1AD39F7061993442BBC|voice
+packages/core/audio/vo/ru-ru/vo/ss_roshen.fev|5912|F246D1D3E4919A2E18FD6804EAD460BCB292B8178A35B347397B0831D31A6B22|voice
+packages/core/audio/vo/ru-ru/vo/ss_roshen.fsb|367424|188098E030A58F50FB8529FF86EBF419D88D66751DA9D62EA4F41E22AA11A49B|voice
+packages/core/audio/vo/ru-ru/vo/ss_ruck.fev|5794|3BA478E635B65F40573CF138DF57C6C137F58EC6732AADE6F3F08E71BB9DF7FF|voice
+packages/core/audio/vo/ru-ru/vo/ss_ruck.fsb|415808|D72D7E695F4930D7FB1E61FC646E6C544F115D222DFA21EEB6B17D968E9D3324|voice
+packages/core/audio/vo/ru-ru/vo/ss_sanga.fev|3488|92B2EA2EFE7D1BA8D0B4F8B84A950041FE1001352C105379AF3DFF94C55A7A64|voice
+packages/core/audio/vo/ru-ru/vo/ss_sanga.fsb|85312|97100AFDF8FA8E6E619A17462A1016064A8778CBF6C810C83E9AA8202F6E60E6|voice
+packages/core/audio/vo/ru-ru/vo/ss_sarel.fev|5908|9FE4E9B0A920F4EBF65C9E9B4FBF08803F424309290EFCA96CA4882C52CA299D|voice
+packages/core/audio/vo/ru-ru/vo/ss_sarel.fsb|371008|78B722E021449577F9935AF76F3D0F0D36DD257B3EB74706689579E6D00363AC|voice
+packages/core/audio/vo/ru-ru/vo/ss_sergilmore.fev|8668|BA7457D51F6FFDFC6F1D237BB8A599A8C9D8AED50C724EE1A3C248D7AE87E63A|voice
+packages/core/audio/vo/ru-ru/vo/ss_sergilmore.fsb|707232|DC4C687A76B24E442D964CAAB0D48E0530C2E4745F1403FAFF501B236B36CDD5|voice
+packages/core/audio/vo/ru-ru/vo/ss_serperth.fev|5798|93A054568E2392D43852942F002B9456CC745E0E934D00B930D1705118DC83C0|voice
+packages/core/audio/vo/ru-ru/vo/ss_serperth.fsb|320832|0BBB3669568B981CEACA9D67184E72E089FE9F63FCD79106FAAA6152BA8827D9|voice
+packages/core/audio/vo/ru-ru/vo/ss_seweryn.fev|5914|AD2553CAA50194A91A277C873650F82C2F8282FC2291A10E3815FB3D3165A889|voice
+packages/core/audio/vo/ru-ru/vo/ss_seweryn.fsb|450176|01E5DE67F34D29530A5AE06144C5E6A3064B87F5979A2E1D7985136A07577272|voice
+packages/core/audio/vo/ru-ru/vo/ss_shade.fev|16076|A226AC8E84DEF3D35215ACF5F876157ABC26E2712AA33900C91138876F4ED450|voice
+packages/core/audio/vo/ru-ru/vo/ss_shade.fsb|144992|0FBE9366EB75BD3403737194EBE107B3C1E3F7774F7A61C862E6C47356F4BD3A|voice
+packages/core/audio/vo/ru-ru/vo/ss_shale.fev|13508|F0FBFDE741A37495E51DA1A30A4988F29CCF25A098101558D2F7BC79DC124767|voice
+packages/core/audio/vo/ru-ru/vo/ss_shale.fsb|1897632|E1199055A81B9D1771C8EEAE02A60903C7FE2F63484A6BCECF1BE4288DF158AB|voice
+packages/core/audio/vo/ru-ru/vo/ss_shambling_corpse.fev|14492|D3BF98333167365D3ADEE5700BAAAF30BE57144AE09DAC09C9B3BA2E02BE0AC1|voice
+packages/core/audio/vo/ru-ru/vo/ss_shambling_corpse.fsb|153728|7F3806B3ED65B820921330119F686C9FDBC3F44BA99EDFF1CEC36955ABE6BAC5|voice
+packages/core/audio/vo/ru-ru/vo/ss_shriek.fev|14466|61203B985ABC2766966B5663F8FE15D17CF4FD7ADBF7A3D9463E44235E899070|voice
+packages/core/audio/vo/ru-ru/vo/ss_shriek.fsb|121120|22097CD4ECAF92A4734EC49631232BCBED2B81BAF83C1251A985F111B286BE96|voice
+packages/core/audio/vo/ru-ru/vo/ss_sighard.fev|3520|7AB22830AAE0478A5321F1DA540EA343923F7F5C4F8AF65C3ABF827D1F935263|voice
+packages/core/audio/vo/ru-ru/vo/ss_sighard.fsb|80480|20505659DCA18369F5117AE8ED497D958C9B0FE2ECCDA7179D6B734BDB70C1FC|voice
+packages/core/audio/vo/ru-ru/vo/ss_skeleton.fev|15244|55EAB3167D54551F9EE3C2DAAFA773323734C3835085210827AD0969265C0B6B|voice
+packages/core/audio/vo/ru-ru/vo/ss_skeleton.fsb|144384|A0F84DF0A84F94F8405CD0B60E21BB1FBA778E52D6B1E431DC41B7D362ADE25A|voice
+packages/core/audio/vo/ru-ru/vo/ss_slothdemon.fev|6522|51E1DA83767541C69D19A5C8CDB87D528310CD17172843EF5B7553FD17D16DD4|voice
+packages/core/audio/vo/ru-ru/vo/ss_slothdemon.fsb|942528|ED468255497A8C2AD7F6A716C7C566FC905F9A2055D561671116CF8300AB6FEE|voice
+packages/core/audio/vo/ru-ru/vo/ss_soris.fev|8658|17E8E15367C376DA10B08831B0BF40511EA67575C1713B6968BEE479163C5BDA|voice
+packages/core/audio/vo/ru-ru/vo/ss_soris.fsb|928608|1C5831887D324886F675441CF538336B88C78E92DB7ADC3682117FCA11FEC147|voice
+packages/core/audio/vo/ru-ru/vo/ss_spider.fev|10612|AF7FB23CC81867F88362090961B5AF13CC17E9034E82EE9F05221CDAB1612A66|voice
+packages/core/audio/vo/ru-ru/vo/ss_spider.fsb|139296|B6C779CBB6E1D107955F3F2074E84AE6DAEAD40FC46EE878AF19E883C48DF584|voice
+packages/core/audio/vo/ru-ru/vo/ss_spiritofvalor.fev|6010|3E7CD22EF2AD934C1441C329939A5709B69C2D287258A52B20EF7492656F4940|voice
+packages/core/audio/vo/ru-ru/vo/ss_spiritofvalor.fsb|1006496|D719136D7213E198B8C7653B7D1FE7A3B6111807038868E11CB803FE4F7AA6F5|voice
+packages/core/audio/vo/ru-ru/vo/ss_steal_den_soldier_1.fev|5920|F8D6BF347E096E9AFCCAF5D2499F86E115EF1317D16BA07755AAECD65092B6A5|voice
+packages/core/audio/vo/ru-ru/vo/ss_steal_den_soldier_1.fsb|293728|7E12D12BD4C517BCB8F38010C8315A8690D01BD480BB4B8F3B82C63B5E2C11C0|voice
+packages/core/audio/vo/ru-ru/vo/ss_steal_den_soldier_2.fev|5920|0103CEA3DDE16A454418F9D2A57B20EDB6292DBC6B16DBE271B2435A5DFBB0D0|voice
+packages/core/audio/vo/ru-ru/vo/ss_steal_den_soldier_2.fsb|301440|6381AA1B009B3FBFA9F4FF1518764B21D9FD86907159199485A1AD01CD9767BB|voice
+packages/core/audio/vo/ru-ru/vo/ss_steal_dwarf.fev|6207|A68C152E0253736BDE569C725F0B4B444265D0E8448C5C4939A5094399FAAC49|voice
+packages/core/audio/vo/ru-ru/vo/ss_steal_dwarf.fsb|374208|2B77A2F5EAB05A7D95BD538B0AEAA87204FD52D3392458865DDAB90BB10DCD8E|voice
+packages/core/audio/vo/ru-ru/vo/ss_steel_golem.fev|8575|FD18CB328E6388D047E7926419D41CF37A1499785AA75C745C8AFE1D248D0483|voice
+packages/core/audio/vo/ru-ru/vo/ss_steel_golem.fsb|129760|69CA3C624EE6BBBEC34D7F9B0554C8946E26DA338673A9072760451199C98E67|voice
+packages/core/audio/vo/ru-ru/vo/ss_sten.fev|12544|E3EC67940288AC57684F205B2B689278CF28A7DBCE094AD5573D8F538F8705F3|voice
+packages/core/audio/vo/ru-ru/vo/ss_sten.fsb|1319168|EC91CA31E2CFD4C95B0FCAA2FEF848BC5F52DB344C41A54D1760CFB8FF13B2F5|voice
+packages/core/audio/vo/ru-ru/vo/ss_stone_golem.fev|9120|30670C4B0B465C7760A5B743C32525D728301E46ED3797B598C56F3EEFFB4F9C|voice
+packages/core/audio/vo/ru-ru/vo/ss_stone_golem.fsb|181440|E0EAAE67B9B258FD066F4EEEE124B0986743DA6ACB967D14EEB14255B98CA288|voice
+packages/core/audio/vo/ru-ru/vo/ss_swiftrunner.fev|6146|4C1962D5D7F6A64BF3FE4A380F08C82C0952A96FE157D7158E2819F2C7A92C48|voice
+packages/core/audio/vo/ru-ru/vo/ss_swiftrunner.fsb|833984|8ADA2537424C02E366FD275916E2AC31E98726DCF68B1D664C36E446A8BE0F3F|voice
+packages/core/audio/vo/ru-ru/vo/ss_swiftrunner_human.fev|6695|0A8F15E3977A2BDB199F727A541BFD0463EE468AF34C9C7C39A4D0A8E68A0AF1|voice
+packages/core/audio/vo/ru-ru/vo/ss_swiftrunner_human.fsb|489280|D1A07D0C887EBD033C7251EBF3ED99505D32286B70960BCFE0B63874865CBC40|voice
+packages/core/audio/vo/ru-ru/vo/ss_sylvan.fev|12565|C7A9989610B0AC6E61953E6D431EE94500FB690C44D41AE5034D2DD93FE4A9D5|voice
+packages/core/audio/vo/ru-ru/vo/ss_sylvan.fsb|315296|7C907A1ED45D884AB2CC0516F22EDB1442032BC6A11A93B881F5DDE11972DF69|voice
+packages/core/audio/vo/ru-ru/vo/ss_tamlen.fev|7648|CAAE0CFB978B7000543752D180B5E64F026092E72385FF8DDAA17CF70B004475|voice
+packages/core/audio/vo/ru-ru/vo/ss_tamlen.fsb|646080|79333B78E1760EAF3C0E206B7EA5A573CFE95D71A1273B1C64D8D7EC018F18DE|voice
+packages/core/audio/vo/ru-ru/vo/ss_templar_enc.fev|6024|3DB9EE967489750F065FE6A69FA6B30F785F9568A0FB34E9467FFAFC39E9D40C|voice
+packages/core/audio/vo/ru-ru/vo/ss_templar_enc.fsb|336192|A9C5F0609573B8D19A8E6CD88B058E0AB224E30F588EBDEC8E83F78B09A174EB|voice
+packages/core/audio/vo/ru-ru/vo/ss_tomas.fev|5193|88E215A1B8E79665F101E4453C521604718F655112AEAB083FFF2D700F275753|voice
+packages/core/audio/vo/ru-ru/vo/ss_tomas.fsb|334144|9BA7420710DCA1F7CBE150CB1CC9F4E478A008DF82042795FFF45A893FD221A3|voice
+packages/core/audio/vo/ru-ru/vo/ss_uldred.fev|6442|E147A209C9E47EE00470ECA7B6424581CE1FF7F9F96FD48B79EAAB013E1F1432|voice
+packages/core/audio/vo/ru-ru/vo/ss_uldred.fsb|519840|C567AE5C1E11D3D6666BB908C98C3D4D0BB230E56CFE12CBEA015137815B4C35|voice
+packages/core/audio/vo/ru-ru/vo/ss_varathorn.fev|6148|968233768643F777E82C96E46F78FBA5129E834FA60B03BA652E2C41B781120E|voice
+packages/core/audio/vo/ru-ru/vo/ss_varathorn.fsb|317664|559AF4CFD6336280B7B6BE10817E1D19DF8E2497693D6A89DF0D997D82FDF688|voice
+packages/core/audio/vo/ru-ru/vo/ss_vartag.fev|3560|409D065F33A2BED6D7B170E825BD8761DD748651FF7B356DAFCF85E14169688B|voice
+packages/core/audio/vo/ru-ru/vo/ss_vartag.fsb|139104|87F6B0EA635393C7021FF25B75A183BD7706C8E88E3DCA61A36F4677236157F8|voice
+packages/core/audio/vo/ru-ru/vo/ss_vaughn.fev|5184|3E7006CE04CB6CD3460BA4AB43CA86AB496ACA418959978B5BDA7593EAB90E0B|voice
+packages/core/audio/vo/ru-ru/vo/ss_vaughn.fsb|390528|2F5C8F83CC0557D14FB656C5FA8CEF174900B6B1EC8A95FB70ED46B57421E2AB|voice
+packages/core/audio/vo/ru-ru/vo/ss_vollney.fev|5743|A952BC1CF97B37EC8AA97BF7B1DE6662EF3AFBA0500166F0A8B4A79C976884FE|voice
+packages/core/audio/vo/ru-ru/vo/ss_vollney.fsb|462176|5AB7CC3594946BD99F176EA4E51BEB0D287B4300A1DBDCF45ABF2CCA8769D2A9|voice
+packages/core/audio/vo/ru-ru/vo/ss_werewolf.fev|17059|67C1762276A3CCD7048D39F0E48242D4B16922C62AFB2CA6624B4F5198E1B401|voice
+packages/core/audio/vo/ru-ru/vo/ss_werewolf.fsb|112192|9FDED1922FD3E8ACD60D20F228BFF94534E74459097E678FBBF2327FEDFAA430|voice
+packages/core/audio/vo/ru-ru/vo/ss_wojechivo.fev|5912|AEB74DAD4EA89974C1B53BA84519E4946F2D15AD92DC33048DF82CD6FF2ED235|voice
+packages/core/audio/vo/ru-ru/vo/ss_wojechivo.fsb|271680|93647804C8BED8865D0AF3A2AE52D9091B09422360DE85D2FF6328C6932ADFE7|voice
+packages/core/audio/vo/ru-ru/vo/ss_wolf.fev|12572|151D46F0B92D217ED04BCFC987D7C94B61F3FF1C4032655A134C09E76AA6571B|voice
+packages/core/audio/vo/ru-ru/vo/ss_wolf.fsb|272128|7DC175867AE788965987AF537EDA4BB44A92BD2B787F40DA4D69273605C92DF9|voice
+packages/core/audio/vo/ru-ru/vo/ss_wulff.fev|3488|5D0516B58D8BC1EA9D7C84DB9D0E5B75CC8CB919FD71B5C83ADFE8D0A89AB605|voice
+packages/core/audio/vo/ru-ru/vo/ss_wulff.fsb|124160|D2EEFC307FF21D7B2B34D385C42AE50D03250CDEBD0AF4270B0050CAE9F96184|voice
+packages/core/audio/vo/ru-ru/vo/ss_wynne.fev|12343|AD06240227FFEF381980FA9F0B6E9AFA77CF991F29915E215189144DE20C52F4|voice
+packages/core/audio/vo/ru-ru/vo/ss_wynne.fsb|1389216|C464FBFDE77C1992C775D1BD3DF3BB65ECD23B123D28B0F677C4E47E04A12D80|voice
+packages/core/audio/vo/ru-ru/vo/ss_zathrian.fev|6146|17B089A27B3569282AB6AB6C1FF63C4A9E4838CD57AFCC67260BE5BC7F46389A|voice
+packages/core/audio/vo/ru-ru/vo/ss_zathrian.fsb|421056|78483180876879CB151AE45D43E719B76BB119F83568C4E5CD658F775D2C5DE4|voice
+packages/core/audio/vo/ru-ru/vo/ss_zevran.fev|13528|0C05F9A29DA4D39A21C8D4DEB56DF42E60CDD9A18143E8F2EFD1D5EBA278E44A|voice
+packages/core/audio/vo/ru-ru/vo/ss_zevran.fsb|1620800|D7085F6B2DBE344A3430933C58873AB6197843E43985D9DA36BE60A7AA19C7C5|voice
+packages/core/audio/vo/ru-ru/vo/tamlen_darkspawn.fev|4246|18FE4B1CEE71D1E7972433E70DC1D499DF9D9D4EEB674B264B614BD39E468119|voice
+packages/core/audio/vo/ru-ru/vo/tamlen_darkspawn.fsb|217408|1E7F11092856776161DBCF69DECBF8BCDCB4F1884FD546CEAB401E92584E801B|voice
+packages/core/audio/vo/ru-ru/vo/zz_ss_dcom_mother.fev|3696|F120396DD2899C61E5A99A1407F9FABB2918F71C07495F66497DE99478B20FC9|voice
+packages/core/audio/vo/ru-ru/vo/zz_ss_dcom_mother.fsb|123968|E90787F06EC5C0D029AC75F875654867B464DF2347579DB18CCDA3D1271ACA50|voice
+packages/core/data/talktables/core_ru-ru.tlk|2511074|ADE1D921690FF2623185748B47FE2B19CAB373AD160D547AA409DCAE869860E2|text
+packages/core/data/talktables/core_ru-ru_f.tlk|18084|47F909F8F33FE49BAE7FCCD9A851D5E23B110F18AAE7D624806D9A51112A86FC|text
+packages/core/locale/ru-ru/dragon_age_main.bik|16012448|9956FCDFFD319C3C17199F65A403F7867A43F4C83F5BB3CF9BA4CC02E1121A6D|locale-video
+packages/core_ep1/data/talktables/core_ep1_ru-ru.tlk|169114|7AA6E3E9CBD9C0C6B7C22322D72CB76E59CA085C45DD6B8ED456062947F365FD|text
+packages/core_ep1/data/talktables/core_ep1_ru-ru_f.tlk|100|B92B30CAC3A2919869FB575FDDF89145E9695A86DA662EDC48ADB4DD0356B1D4|text
+""";
+}
