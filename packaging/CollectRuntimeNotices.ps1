@@ -12,6 +12,12 @@ if (-not (Test-Path -LiteralPath (Join-Path $output 'DaoGuide.exe') -PathType Le
 $notice = [Collections.Generic.List[string]]::new()
 $notice.Add('DAO Guide -- third-party runtime and installer notices')
 $notice.Add('This file identifies redistributed components; it does not license DAO Guide itself.')
+$notice.Add('Copyright (c) 2027 DAO Guide. Microsoft runtime terms and scope: https://github.com/dotnet/core/blob/main/license-information-windows.md')
+$notice.Add('.NET Library License: https://dotnet.microsoft.com/en-us/dotnet_library_license.htm')
+$notice.Add('Windows SDK License: https://learn.microsoft.com/en-us/legal/windows-sdk/license')
+$notice.Add('Windows SDK REDIST: https://learn.microsoft.com/en-us/legal/windows-sdk/redist')
+$notice.Add('Microsoft privacy: https://privacy.microsoft.com/privacystatement')
+$notice.Add('Read the accompanying RUNTIME-TERMS.txt and applicable official terms before accepting.')
 function Add-Notice([string]$name, [string]$file) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Required notice not found: $name" }
     $notice.Add("`n===== $name =====`n")
@@ -41,3 +47,5 @@ Add-Notice '.NET distribution and host -- license' (Join-Path $dotnetRoot 'LICEN
 Add-Notice '.NET distribution and host -- third-party notices' (Join-Path $dotnetRoot 'ThirdPartyNotices.txt')
 Add-Notice 'Inno Setup (installer only)' (Join-Path $innoRoot 'license.txt')
 [IO.File]::WriteAllText((Join-Path $output 'THIRD-PARTY-NOTICES.txt'), ($notice -join "`n"), [Text.UTF8Encoding]::new($false))
+
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'RuntimeTerms.txt') -Destination (Join-Path $output 'RUNTIME-TERMS.txt') -Force

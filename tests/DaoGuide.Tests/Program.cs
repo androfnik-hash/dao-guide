@@ -56,6 +56,7 @@ PreparationTests.Run(Check);
 ArchivePreviewTests.Run(Check);
 PackageTransactionTests.Run(Check);
 MultiProfileTests.Run(Check);
+RuntimeTermsTests.Run(Check);
 File.WriteAllText(path, "{");
 try
 {
