@@ -176,7 +176,7 @@ public partial class MainWindow
         Page.Children.Add(transaction);
         void ShowOutcome(BaseRuOutcome outcome)
         {
-            status.Text = $"{outcome.State}: {outcome.Message}\nID: {outcome.Id}\nОжидает: {outcome.Pending}; зафиксировано: {outcome.Committed}; откатано: {outcome.RolledBack}.";
+            status.Text = $"{LocalState(outcome.State)}: {outcome.Message}\nID: {outcome.Id}\nОжидает: {outcome.Pending}; зафиксировано: {outcome.Committed}; откатано: {outcome.RolledBack}.";
             if (!string.IsNullOrEmpty(outcome.Id)) transaction.Text = outcome.Id;
             TryStep(() => transaction.ItemsSource = engine.ListTransactions(), status);
         }
@@ -199,55 +199,82 @@ public partial class MainWindow
         }));
     }
 
+    private static string LocalState(PackageResult result) => result switch
+    {
+        PackageResult.Blocked => "остановлено",
+        PackageResult.NoChanges => "без изменений",
+        PackageResult.Prepared => "подготовлено",
+        PackageResult.Committed => "зафиксировано",
+        PackageResult.RolledBack => "откачено",
+        _ => "требуется проверка восстановления"
+    };
+
     private void LaaPanel(Preparation prep)
     {
         Page.Children.Add(Text("4GB / Large Address Aware", "Subheading"));
         Page.Children.Add(Text("Устанавливается только флаг LAA в заголовке совместимого локального DAOrigins.exe. Это не подмена игры, не изменение DRM и не обещание устранить все сбои. Подписанные/неподдерживаемые файлы и неопределённые подписи блокируются. Если флаг уже есть, ничего не нужно менять."));
         Page.Children.Add(Button("Официальная справка NTCore ↗", () => External("https://ntcore.com/software/4gb-patch/"), "Link"));
         var patch = new LaaPatch(prep);
-        TextBox? id = null;
         var status = Text("План 4GB ещё не проверен.");
         var planPanel = new StackPanel();
+        var history = new StackPanel();
+        var recovery = new StackPanel();
+        var id = new TextBox { FontSize = 16, Padding = new Thickness(8),
+            Background = (System.Windows.Media.Brush)FindResource("Slate"), Foreground = (System.Windows.Media.Brush)FindResource("Ink") };
+        System.Windows.Automation.AutomationProperties.SetName(id, "ID транзакции 4GB");
+        id.TextChanged += (_, _) => recovery.Children.Clear();
+        void ShowOutcome(PackageOutcome outcome)
+        {
+            status.Text = LocalState(outcome.State) + ": " + outcome.Message + "\nID: " + outcome.Id;
+            recovery.Children.Clear(); history.Children.Clear();
+            if (outcome.Id != null) id.Text = outcome.Id;
+        }
         Page.Children.Add(Button("Проверить флаг и план 4GB", () =>
         {
             planPanel.Children.Clear();
-            TryStep(() =>
+            WizardOperation("Проверка 4GB", _ => patch.Preview(), plan =>
             {
-                var plan = patch.Preview();
-                status.Text = plan.AlreadyEnabled ? "Флаг LAA уже включён. Изменения не нужны."
-                    : $"Путь: {plan.Path}\nРазмер: {plan.Bytes}\nSHA-256 до: {plan.OriginalSha256}\nSHA-256 после: {plan.PatchedSha256}";
+                string summary = $"Путь: {plan.Path}\nРазмер: {plan.Bytes}\nSHA-256 до: {plan.OriginalSha256}\nSHA-256 после: {plan.PatchedSha256}";
+                status.Text = plan.AlreadyEnabled ? "Флаг LAA уже включён. Изменения не нужны." : summary;
                 if (plan.AlreadyEnabled) return;
                 planPanel.Children.Add(Button("Применить только флаг LAA", () =>
                 {
-                    if (!Confirm("Установить флаг LAA с резервной копией?", plan.Path, status.Text)) return;
+                    if (!Confirm("Установить флаг LAA с резервной копией?", plan.Path, summary)) return;
                     planPanel.Children.Clear();
                     WizardOperation("Установка LAA", _ => patch.Apply(plan), ShowOutcome, status, false);
                 }));
-            }, status);
+            }, status, false);
         }));
         Page.Children.Add(status);
         Page.Children.Add(planPanel);
-        id = WizardSourceFieldForId("ID транзакции 4GB");
-        void ShowOutcome(PackageOutcome outcome)
+        Page.Children.Add(Text("Журнал и восстановление 4GB", "Subheading"));
+        Page.Children.Add(Button("Показать транзакции 4GB", () =>
         {
-            status.Text = outcome.State + ": " + outcome.Message + "\nID: " + outcome.Id;
-            if (outcome.Id != null && id != null) id.Text = outcome.Id;
-        }
-        Page.Children.Add(Button("Откатить 4GB по ID", () => TryStep(() =>
+            history.Children.Clear(); recovery.Children.Clear();
+            WizardOperation("Чтение журнала 4GB", _ => patch.List(), items =>
+            {
+                if (items.Count == 0) history.Children.Add(Text("Записей для выбранной игры нет."));
+                foreach (var item in items)
+                    history.Children.Add(Button(item.Id + " · " + LocalState(item.State), () => id.Text = item.Id, "Link"));
+            }, status, false);
+        }));
+        Page.Children.Add(history); Page.Children.Add(Text("ID транзакции 4GB")); Page.Children.Add(id);
+        Page.Children.Add(Button("Проверить восстановление 4GB", () =>
         {
-            if (!Confirm("Восстановить проверенную резервную копию DAOrigins.exe?", prep.Game, id.Text)) return;
-            var key = id.Text;
-            WizardOperation("Откат LAA", _ => patch.Rollback(key), ShowOutcome, status, false);
-        }, status)));
-    }
-
-    private TextBox WizardSourceFieldForId(string label)
-    {
-        Page.Children.Add(Text(label));
-        var input = new TextBox { FontSize = 16, Padding = new Thickness(8),
-            Background = (System.Windows.Media.Brush)FindResource("Slate"), Foreground = (System.Windows.Media.Brush)FindResource("Ink") };
-        System.Windows.Automation.AutomationProperties.SetName(input, label);
-        Page.Children.Add(input);
-        return input;
+            string key = id.Text;
+            recovery.Children.Clear();
+            WizardOperation("Проверка восстановления 4GB", _ => patch.Inspect(key), outcome =>
+            {
+                recovery.Children.Add(Text(LocalState(outcome.State) + ": " + outcome.Message));
+                if (!string.IsNullOrEmpty(outcome.BackupPath)) recovery.Children.Add(Text("Резервная копия: " + outcome.BackupPath));
+                if (!outcome.CanRollback) return;
+                recovery.Children.Add(Button("Откатить проверенную транзакцию 4GB", () =>
+                {
+                    if (!Confirm("Восстановить проверенную резервную копию DAOrigins.exe?", prep.Game, key)) return;
+                    WizardOperation("Откат LAA", _ => patch.Rollback(key), ShowOutcome, status, false);
+                }));
+            }, status, false);
+        }));
+        Page.Children.Add(recovery);
     }
 }
