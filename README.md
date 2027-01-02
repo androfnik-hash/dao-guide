@@ -61,4 +61,4 @@
 
 Запустите DaoGuide.exe из artifacts/0.2.1/portable или воспользуйтесь установщиком из artifacts/0.2.1. Первая сборка требует доступа к NuGet для пакетов среды выполнения. Оба варианта сохраняют отметки и избранное в %LocalAppData%\DaoGuide\progress.json. При переносе EXE на другой ПК прогресс остаётся на исходном компьютере.
 
-[Архитектура и планы](docs/architecture.md) · [Источники и права](docs/sources.md) · [Изменения](CHANGELOG.md)
+[Дорожная карта разработки](docs/roadmap.md) · [Архитектура](docs/architecture.md) · [Источники и права](docs/sources.md) · [Изменения](CHANGELOG.md)

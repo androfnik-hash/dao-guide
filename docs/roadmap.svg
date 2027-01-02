@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1050" viewBox="0 0 1400 1050" role="img" aria-labelledby="title desc">
+<title id="title">DAO Guide — дорожная карта разработки</title><desc id="desc">Выпущена 0.2.1, в разработке 0.3.0, следующий этап 0.3.1; далее планы 0.4.0–1.0.</desc>
+<defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#151a20"/><stop offset="1" stop-color="#262018"/></linearGradient><linearGradient id="bar"><stop stop-color="#853636"/><stop offset="1" stop-color="#563032"/></linearGradient></defs>
+<rect width="1400" height="1050" fill="url(#bg)"/>
+<rect x="22" y="22" width="1356" height="1006" rx="16" stroke="#95754a" stroke-width="2" fill="none"/>
+<g font-family="Segoe UI, Arial, sans-serif">
+<g transform="translate(17 11) scale(.8)"><path d="M66 58 L91 68 L116 58 L116 85 Q116 108 91 122 Q66 108 66 85 Z" fill="#653333" stroke="#caab72" stroke-width="2"/><path d="M91 70 V107 M77 85 H105" stroke="#caab72" stroke-width="2"/></g>
+<text x="138" y="86" fill="#d7bb81" font-size="22" font-weight="700" letter-spacing="2">DAO GUIDE  /  КОДЕКС СЕРОГО СТРАЖА</text>
+<text x="63" y="151" fill="#f5e4bd" font-size="48" font-family="Georgia, serif" font-weight="700">Дорожная карта</text>
+<text x="1335" y="150" text-anchor="end" fill="#c2b39e" font-size="18">2 ЯНВАРЯ 2027</text>
+<rect x="62" y="181" width="1276" height="51" rx="7" fill="url(#bar)" stroke="#93634c"/>
+<text x="84" y="213" fill="#f6e8d1" font-size="22" font-weight="700">Первый публичный релиз опубликован</text>
+<text x="1316" y="212" text-anchor="end" fill="#e5c89c" font-size="19">0.2.1  →  0.3.0  →  0.3.1</text>
+<g transform="translate(62 257)">
+<rect width="626" height="157" rx="8" fill="#22282c" stroke="#8fb79b" stroke-width="1.6"/>
+<rect width="5" height="157" rx="2" fill="#8fb79b"/>
+<text x="23" y="34" fill="#8fb79b" font-size="24" font-weight="700">0.2.1</text>
+<text x="600" y="32" fill="#8fb79b" font-size="14" font-weight="700" letter-spacing="1" text-anchor="end">ВЫПУЩЕНО</text>
+<line x1="23" y1="46" x2="602" y2="46" stroke="#48443d"/>
+<text x="23" y="78" fill="#f3e5c7" font-size="25" font-weight="700">Подготовка игры</text>
+<text x="23" y="109" fill="#c6c8c6" font-size="19">Диагностика, 9 компонентов, ZIP-проверка</text>
+<text x="23" y="134" fill="#c6c8c6" font-size="19">MultiDAO 1.06b, установка и откат</text></g>
+<g transform="translate(712 257)">
+<rect width="626" height="157" rx="8" fill="#22282c" stroke="#e2b568" stroke-width="1.6"/>
+<rect width="5" height="157" rx="2" fill="#e2b568"/>
+<text x="23" y="34" fill="#e2b568" font-size="24" font-weight="700">0.3.0</text>
+<text x="600" y="32" fill="#e2b568" font-size="14" font-weight="700" letter-spacing="1" text-anchor="end">В РАЗРАБОТКЕ</text>
+<line x1="23" y1="46" x2="602" y2="46" stroke="#48443d"/>
+<text x="23" y="78" fill="#f3e5c7" font-size="25" font-weight="700">Маршрут Origins</text>
+<text x="23" y="109" fill="#c6c8c6" font-size="19">15 глав прохождения Дрюпсвелла</text>
+<text x="23" y="134" fill="#c6c8c6" font-size="19">Чек-листы, выборы, защита от спойлеров</text></g>
+<g transform="translate(62 434)">
+<rect width="626" height="157" rx="8" fill="#22282c" stroke="#d29b70" stroke-width="1.6"/>
+<rect width="5" height="157" rx="2" fill="#d29b70"/>
+<text x="23" y="34" fill="#d29b70" font-size="24" font-weight="700">0.3.1</text>
+<text x="600" y="32" fill="#d29b70" font-size="14" font-weight="700" letter-spacing="1" text-anchor="end">СЛЕДУЮЩИЙ ЭТАП</text>
+<line x1="23" y1="46" x2="602" y2="46" stroke="#48443d"/>
+<text x="23" y="78" fill="#f3e5c7" font-size="25" font-weight="700">Мастер подготовки</text>
+<text x="23" y="109" fill="#c6c8c6" font-size="19">Простые объяснения каждого компонента</text>
+<text x="23" y="134" fill="#c6c8c6" font-size="19">Что, зачем и в каком порядке ставить</text></g>
+<g transform="translate(712 434)">
+<rect width="626" height="157" rx="8" fill="#22282c" stroke="#5a5145" stroke-width="1"/>
+<rect width="5" height="157" rx="2" fill="#b0a9a0"/>
+<text x="23" y="34" fill="#b0a9a0" font-size="24" font-weight="700">0.4.0</text>
+<text x="600" y="32" fill="#b0a9a0" font-size="14" font-weight="700" letter-spacing="1" text-anchor="end">ПЛАН</text>
+<line x1="23" y1="46" x2="602" y2="46" stroke="#48443d"/>
+<text x="23" y="78" fill="#f3e5c7" font-size="25" font-weight="700">Спутники и билды</text>
+<text x="23" y="109" fill="#c6c8c6" font-size="19">Все спутники, разные сборки и роли</text>
+<text x="23" y="134" fill="#c6c8c6" font-size="19">Прокачка, тактики, варианты отряда</text></g>
+<g transform="translate(62 611)">
+<rect width="626" height="157" rx="8" fill="#22282c" stroke="#5a5145" stroke-width="1"/>
+<rect width="5" height="157" rx="2" fill="#b0a9a0"/>
+<text x="23" y="34" fill="#b0a9a0" font-size="24" font-weight="700">0.5.0</text>
+<text x="600" y="32" fill="#b0a9a0" font-size="14" font-weight="700" letter-spacing="1" text-anchor="end">ПЛАН</text>
+<line x1="23" y1="46" x2="602" y2="46" stroke="#48443d"/>
+<text x="23" y="78" fill="#f3e5c7" font-size="25" font-weight="700">Карты и каталоги</text>
+<text x="23" y="109" fill="#c6c8c6" font-size="19">Карта мира и локаций с метками</text>
+<text x="23" y="134" fill="#c6c8c6" font-size="19">Предметы, торговцы, квесты</text></g>
+<g transform="translate(712 611)">
+<rect width="626" height="157" rx="8" fill="#22282c" stroke="#5a5145" stroke-width="1"/>
+<rect width="5" height="157" rx="2" fill="#b0a9a0"/>
+<text x="23" y="34" fill="#b0a9a0" font-size="24" font-weight="700">0.6.0</text>
+<text x="600" y="32" fill="#b0a9a0" font-size="14" font-weight="700" letter-spacing="1" text-anchor="end">ПЛАН</text>
+<line x1="23" y1="46" x2="602" y2="46" stroke="#48443d"/>
+<text x="23" y="78" fill="#f3e5c7" font-size="25" font-weight="700">Калькуляторы</text>
+<text x="23" y="109" fill="#c6c8c6" font-size="19">Сравнение игровых параметров</text>
+<text x="23" y="134" fill="#c6c8c6" font-size="19">Инструменты планирования прокачки</text></g>
+<g transform="translate(62 788)">
+<rect width="626" height="157" rx="8" fill="#22282c" stroke="#5a5145" stroke-width="1"/>
+<rect width="5" height="157" rx="2" fill="#b0a9a0"/>
+<text x="23" y="34" fill="#b0a9a0" font-size="24" font-weight="700">0.7.0</text>
+<text x="600" y="32" fill="#b0a9a0" font-size="14" font-weight="700" letter-spacing="1" text-anchor="end">ПЛАН</text>
+<line x1="23" y1="46" x2="602" y2="46" stroke="#48443d"/>
+<text x="23" y="78" fill="#f3e5c7" font-size="25" font-weight="700">Личный кабинет</text>
+<text x="23" y="109" fill="#c6c8c6" font-size="19">Последний сейв → прогресс, мир, отряд</text>
+<text x="23" y="134" fill="#c6c8c6" font-size="19">Инвентарь, экипировка, продажи, маршрут</text></g>
+<g transform="translate(712 788)">
+<rect width="626" height="157" rx="8" fill="#22282c" stroke="#5a5145" stroke-width="1"/>
+<rect width="5" height="157" rx="2" fill="#b0a9a0"/>
+<text x="23" y="34" fill="#b0a9a0" font-size="24" font-weight="700">0.8 → 1.0</text>
+<text x="600" y="32" fill="#b0a9a0" font-size="14" font-weight="700" letter-spacing="1" text-anchor="end">ПЛАН</text>
+<line x1="23" y1="46" x2="602" y2="46" stroke="#48443d"/>
+<text x="23" y="78" fill="#f3e5c7" font-size="25" font-weight="700">Полный кодекс</text>
+<text x="23" y="109" fill="#c6c8c6" font-size="19">Полировка, ошибки и решения</text>
+<text x="23" y="134" fill="#c6c8c6" font-size="19">Завершённый справочник Origins</text></g>
+<line x1="62" y1="968" x2="1338" y2="968" stroke="#8e734e"/>
+<text x="63" y="998" fill="#c2b39e" font-size="18">Этапы после 0.3.1 — планы без обещанных сроков. Релизы: проверка, аудит, ручная приёмка.</text>
+</g></svg>
