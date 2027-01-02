@@ -55,6 +55,7 @@ Check(guide.Open("tactics"), "Restore section");
 PreparationTests.Run(Check);
 ArchivePreviewTests.Run(Check);
 PackageTransactionTests.Run(Check);
+MultiProfileTests.Run(Check);
 File.WriteAllText(path, "{");
 try
 {

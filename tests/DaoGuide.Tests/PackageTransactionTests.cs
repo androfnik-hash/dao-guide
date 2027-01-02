@@ -100,7 +100,7 @@ static class PackageTransactionTests
 
         var installed = retained.Install(zipPath, "fix-ru");
         check(installed.State == PackageResult.Committed && installed.Id != null &&
-            File.ReadAllBytes(Path.Combine(target, "dir", "sample.gda")).SequenceEqual(content), "NEW-only stage committed");
+            File.ReadAllBytes(Path.Combine(target, "dir", "sample.gda")).SequenceEqual(content), "NEW-only stage committed: " + installed.Message);
         check(held, "Original archive retained read-only through staging and commit");
         var targetLink = Path.Combine(root, "hardlink.gda");
         if (CreateHardLink(targetLink, Path.Combine(target, "dir", "sample.gda"), IntPtr.Zero))

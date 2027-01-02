@@ -132,7 +132,7 @@ public sealed partial class Preparation
             lines.Add($"{label} / AddIns · " + (modules.Length == 0 ? "папки модулей не найдены" :
                 string.Join(", ", modules.Take(40)) + (modules.Length > 40 ? " …" : "")));
         }
-        foreach (var name in new[] { "DAO_PRC_LEL", "PC_GAMER_TALE", "FTG_UIMOD", "PatchFixRuDAO" })
+        foreach (var name in new[] { "DAO_PRC_LEL", "PC_GAMER_TALE", "FTG_UIMOD", "PatchFixRuDAO", "PatchFixMultiDAO" })
         {
             var locations = new List<string>();
             foreach (var root in new[] { Game, Documents })

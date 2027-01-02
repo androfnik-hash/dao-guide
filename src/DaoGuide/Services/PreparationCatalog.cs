@@ -19,6 +19,7 @@ public sealed partial class Preparation
                     },
                     "tale" => FindComponent(c, "PC_GAMER_TALE"),
                     "fix-ru" => FindComponent(c, "PatchFixRuDAO"),
+                    "fix-multi" => FindComponent(c, "PatchFixMultiDAO"),
                     "ftg" => FindComponent(c, "FTG_UIMOD"),
                     "localisation-base" => FindIndicators(c, [
                         (Game, @"packages\core\audio\vo\ru-ru", "игра / русский звук"),
