@@ -39,18 +39,25 @@ static class BaseRuTests
         var archive = Path.Combine(root,"fixture.rar"); File.WriteAllBytes(archive,[1,2,3]);
         var profile = new BaseRuProfile(3,Convert.ToHexString(SHA256.HashData([1,2,3])),files.ToArray());
         var prep = new Preparation(game,docs,store,()=>false);
-        var official=BaseRuProfile.Official;
+        var official=BaseRuProfile.ReviewedLocal;
         check(official.Files.Length==3295 && official.Files.Count(f=>f.Category=="voice")==3277 &&
             official.Files.Count(f=>f.Category=="text")==9 && official.Files.Count(f=>f.Category=="locale-video")==4 &&
             official.Files.Sum(f=>f.Bytes)==2406000605L && official.ArchiveBytes==1652778900L,
-            "Base RU official metadata totals");
+            "Base RU reviewed local metadata totals");
+        var nestedDocs=Path.Combine(game,"BioWare","Dragon Age");
+        Directory.CreateDirectory(nestedDocs);
+        var overlapping=new Preparation(game,nestedDocs,store,()=>false);
+        var overlapEngine=BaseRuTransaction.ForTests(overlapping,profile);
+        check(overlapEngine.Preview(archive,folder,new(true,true,false)).State==PackageResult.Blocked &&
+            overlapEngine.Apply(archive,folder,new(true,true,false),default,overlapEngine.Preview(archive,folder,new(true,true,false))).State==PackageResult.Blocked &&
+            !Directory.Exists(Path.Combine(store,"base-ru-transactions")),"Base RU overlapping game/documents blocked before writes");
         var selection = new BaseRuSelection(true,true,false);
         var engine = BaseRuTransaction.ForTests(prep,profile);
         var existing = Path.Combine(game,"packages/core/data/ru-ru/a.tlk");
         var missing = Path.Combine(game,"packages/core/data/ru-ru/b.tlk");
         Directory.CreateDirectory(Path.GetDirectoryName(existing)!);
         File.Copy(Path.Combine(folder,files[0].Path),existing);
-        check(new BaseRuTransaction(prep).Preview(archive,folder,selection).State == PackageResult.Blocked, "Base RU official profile rejects synthetic archive");
+        check(new BaseRuTransaction(prep).Preview(archive,folder,selection).State == PackageResult.Blocked, "Base RU reviewed local profile rejects synthetic archive");
         var p = engine.Preview(archive,folder,selection);
         check(p.State == PackageResult.Prepared && p.IdenticalFiles == 1 && p.NewFiles == 2 && p.Operations == 2 && !File.Exists(missing) && engine.ListTransactions().Length == 0,
             "Base RU preview groups missing directory and existing-parent file, no changes");
@@ -96,7 +103,16 @@ static class BaseRuTests
         File.WriteAllText(missing,"different");
         check(ApplyReviewed(engine).State == PackageResult.Blocked && File.ReadAllText(missing) == "different" && engine.ListTransactions().Length == 0,
             "Base RU conflicts block before mutation"); File.Delete(missing);
-        var outcome = ApplyReviewed(engine);
+        check(!engine.LayoutAllowedForTests(game) && !engine.LayoutAllowedForTests(docs) &&
+            !engine.LayoutAllowedForTests(Path.Combine(store,"future-stage")),
+            "Base RU staging overlapping roots blocked");
+        var lowSpace = BaseRuTransaction.ForTests(prep,profile,freeSpace:()=>0L);
+        check(ApplyReviewed(lowSpace).State==PackageResult.Blocked &&
+            !File.Exists(missing) && engine.ListTransactions().Length==0,"Base RU insufficient capacity blocks before writes");
+        int capacityChecks=0;
+        var justEnough = BaseRuTransaction.ForTests(prep,profile,freeSpace:()=>++capacityChecks<=3 ? 64*1024*1024+64 : 0L);
+        var outcome = ApplyReviewed(justEnough);
+        check(outcome.State==PackageResult.Committed && capacityChecks==3,"Base RU no second payload capacity reservation after staging");
         check(outcome.State == PackageResult.Committed && File.ReadAllText(missing) == "textB" &&
             File.ReadAllText(Path.Combine(game,"packages/core_ep1/voice/a.fsb")) == "voiceA" && !Directory.Exists(Path.Combine(game,"docs")) &&
             !Directory.Exists(Path.Combine(game,"packages/core/movies")), "Base RU exact selected payload only");

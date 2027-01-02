@@ -12,7 +12,7 @@ internal sealed record BaseRuProfile(long ArchiveBytes,string ArchiveSha256,Base
 {
     // Only metadata for the exact user-provided RAR; authenticity and redistribution rights not established.
     // No original files, audio, dialogue, or source archive included.
-    internal static BaseRuProfile Official { get; } = new(1652778900,
+    internal static BaseRuProfile ReviewedLocal { get; } = new(1652778900,
         "F82551F6B717576FE36D3B46F80C73C6C72CBEA7B74045BD1EB0070394CF766F",
         Inventory.Split('\n',StringSplitOptions.RemoveEmptyEntries).Select(line => {
             var fields = line.TrimEnd('\r').Split('|');

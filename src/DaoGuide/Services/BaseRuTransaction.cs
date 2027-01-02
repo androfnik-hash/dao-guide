@@ -18,11 +18,13 @@ internal sealed class BaseRuTransaction
     private readonly Preparation prep;
     private readonly BaseRuProfile profile;
     private readonly Action<int>? afterMove = null;
-    internal BaseRuTransaction(Preparation prep) { this.prep=prep; profile=BaseRuProfile.Official; }
+    private readonly Func<long>? freeSpace = null;
+    internal BaseRuTransaction(Preparation prep) { this.prep=prep; profile=BaseRuProfile.ReviewedLocal; }
 #if DAO_GUIDE_TESTS
-    private BaseRuTransaction(Preparation prep,BaseRuProfile profile,Action<int>? afterMove)
-    {this.prep=prep; this.profile=profile; this.afterMove=afterMove;}
-    internal static BaseRuTransaction ForTests(Preparation prep,BaseRuProfile p,Action<int>? afterMove=null)=>new(prep,p,afterMove);
+    private BaseRuTransaction(Preparation prep,BaseRuProfile profile,Action<int>? afterMove,Func<long>? freeSpace)
+    {this.prep=prep; this.profile=profile; this.afterMove=afterMove;this.freeSpace=freeSpace;}
+    internal static BaseRuTransaction ForTests(Preparation prep,BaseRuProfile p,Action<int>? afterMove=null,Func<long>? freeSpace=null)=>new(prep,p,afterMove,freeSpace);
+    internal bool LayoutAllowedForTests(string stage){try{ValidateLayout(stage);return true;}catch(Exception ex) when(Expected(ex)){return false;}}
 #endif
     private sealed record Item(string Rel,bool Directory,PackageFileSafety.Identity Identity);
     private sealed record Op(int Number,string Rel,bool Directory,BaseRuEntry[] Files,Item[]? Evidence=null);
@@ -96,6 +98,54 @@ internal sealed class BaseRuTransaction
         }
         if(total!=length||!Convert.ToHexString(sha.GetHashAndReset()).Equals(hash,StringComparison.OrdinalIgnoreCase)||
             PackageFileSafety.Evidence(source.SafeFileHandle,false,outer)!=identity)throw Bad("SHA-256 или метаданные не совпадают.");
+    }
+    [DllImport("kernel32.dll",EntryPoint="GetFinalPathNameByHandleW",CharSet=CharSet.Unicode,SetLastError=true)]
+    private static extern uint GetFinalPathNameByHandle(SafeFileHandle file,StringBuilder path,uint capacity,uint flags);
+    private static bool Overlap(string a,string b)=>Under(a,b)||Under(b,a);
+    // Compare canonical volume-GUID paths, including missing descendants. This also rejects
+    // overlapping locations addressed through different drive letters (e.g. a SUBST drive).
+    private static string CanonicalDirectory(string path)
+    {
+        path=Preparation.SafePath(path);
+        var suffix=new Stack<string>();string? nearest=path;
+        while(nearest!=null&&!Exists(nearest))
+        { suffix.Push(Path.GetFileName(nearest));nearest=Path.GetDirectoryName(nearest); }
+        if(nearest==null)throw Bad("Нет доступной родительской папки.");
+        VerifyAncestors(nearest);DirectoryOrdinary(nearest);ExactName(nearest);
+        using var handle=PackageFileSafety.OpenMetadata(nearest,true,pin:true);
+        var identity=PackageFileSafety.Evidence(handle,true);
+        var buffer=new StringBuilder(32768);
+        uint size=GetFinalPathNameByHandle(handle,buffer,(uint)buffer.Capacity,1); // VOLUME_NAME_GUID | FILE_NAME_NORMALIZED
+        if(size==0||size>=buffer.Capacity||PackageFileSafety.Evidence(nearest,true)!=identity)
+            throw Bad("Канонический путь не подтверждён.");
+        string canonical=buffer.ToString();
+        if(!canonical.StartsWith(@"\\?\Volume{",StringComparison.OrdinalIgnoreCase))throw Bad("Требуется локальный том.");
+        foreach(var part in suffix)canonical=canonical.TrimEnd('\\')+"\\"+part;
+        return canonical.TrimEnd('\\');
+    }
+    private static void RequireNtfs(string path)
+    {
+        var drive=new DriveInfo(Path.GetPathRoot(Preparation.SafePath(path))!);
+        if(drive.DriveType!=DriveType.Fixed||!drive.IsReady||!drive.DriveFormat.Equals("NTFS",StringComparison.OrdinalIgnoreCase))
+            throw Bad("Для транзакции необходим локальный фиксированный том NTFS.");
+    }
+    private void ValidateLayout(string? stage=null)
+    {
+        RequireNtfs(prep.Game);RequireNtfs(prep.PackageStore);
+        string game=CanonicalDirectory(prep.Game),docs=CanonicalDirectory(prep.Documents),store=CanonicalDirectory(prep.PackageStore);
+        if(Overlap(game,docs)||Overlap(game,store)||Overlap(docs,store))
+            throw Bad("Папки игры, документов и журнала не должны пересекаться.");
+        var gameParent=Path.GetDirectoryName(prep.Game)??throw Bad("Игра не может находиться в корне тома.");
+        RequireNtfs(gameParent);_=CanonicalDirectory(gameParent);
+        if(PackageFileSafety.Evidence(gameParent,true).Volume!=PackageFileSafety.Evidence(prep.Game,true).Volume)
+            throw Bad("Staging должен находиться на томе игры.");
+        if(stage!=null)
+        {
+            RequireNtfs(stage);
+            string staging=CanonicalDirectory(stage);
+            if(Overlap(staging,game)||Overlap(staging,docs)||Overlap(staging,store))
+                throw Bad("Путь staging пересекается с игрой, документами или журналом.");
+        }
     }
     private void Ready(){if(!OperatingSystem.IsWindows()||prep.IsGameRunning)throw Bad("Закройте игру и конфигуратор; требуется Windows.");}
     private static Dictionary<string,bool> Inventory(IEnumerable<BaseRuEntry> files)
@@ -181,7 +231,7 @@ internal sealed class BaseRuTransaction
             group.Files.Add(f);bytes=checked(bytes+f.Bytes);
         }
         var ops=groups.OrderBy(g=>g.Key,StringComparer.Ordinal).Select((g,i)=>new Op(i,g.Key,g.Value.Dir,g.Value.Files.ToArray())).ToArray();
-        if(checkSpace && ops.Length>0 && new DriveInfo(Path.GetPathRoot(prep.Game)!).AvailableFreeSpace < bytes+64*1024*1024)
+        if(checkSpace && ops.Length>0 && (freeSpace?.Invoke()??new DriveInfo(Path.GetPathRoot(prep.Game)!).AvailableFreeSpace) < bytes+64*1024*1024)
             throw Bad("Недостаточно свободного места для staging.");
         return new(ops,identical,bytes,matched.OrderBy(x=>x.Path,StringComparer.Ordinal).ToArray());
     }
@@ -207,7 +257,7 @@ internal sealed class BaseRuTransaction
     }
     internal BaseRuPreview Preview(string archive,string extracted,BaseRuSelection selection,CancellationToken cancellationToken=default)
     {
-        try{Ready();using var archiveHandle=ValidateSource(archive,extracted,cancellationToken);var p=MakePlan(selection,cancellationToken);
+        try{Ready();ValidateLayout();using var archiveHandle=ValidateSource(archive,extracted,cancellationToken);var p=MakePlan(selection,cancellationToken);
             return new(p.Ops.Length==0?PackageResult.NoChanges:PackageResult.Prepared,"Проверка точного профиля завершена.",p.Ops.Sum(o=>o.Files.Length),p.Identical,p.Bytes,p.Ops.Length,selection,Fingerprint(p,selection));}
         catch(Exception ex) when(Expected(ex)){return new(PackageResult.Blocked,ex.Message,0,0,0,0,selection);}
     }
@@ -232,7 +282,7 @@ internal sealed class BaseRuTransaction
     }
     private FileStream Lock(bool create)
     {
-        if(Under(prep.PackageStore,prep.Game)||Under(prep.Game,prep.PackageStore)||Under(prep.PackageStore,prep.Documents)||Under(prep.Documents,prep.PackageStore))throw Bad("Хранилище журнала должно быть вне игры и документов.");
+        ValidateLayout();
         if(create&&!Exists(History))Directory.CreateDirectory(Preparation.SafePath(History));
         DirectoryOrdinary(History);VerifyAncestors(History);
         var f=new FileStream(Preparation.SafePath(Path.Combine(History,"lock")),create?FileMode.OpenOrCreate:FileMode.Open,FileAccess.ReadWrite,FileShare.None);
@@ -252,7 +302,7 @@ internal sealed class BaseRuTransaction
     private static void CheckId(string id){if(!Guid.TryParseExact(id,"N",out _))throw Bad("Неверный номер операции.");}
     internal string[] ListTransactions()
     {
-        if(!Exists(History))return [];
+        ValidateLayout();if(!Exists(History))return [];
         DirectoryOrdinary(History);
         return Directory.EnumerateFiles(History,"*.json").Select(Path.GetFileNameWithoutExtension).Where(x=>Guid.TryParseExact(x,"N",out _)).Select(x=>x!).Order().ToArray();
     }
@@ -327,17 +377,18 @@ internal sealed class BaseRuTransaction
     {
         lock(Gate)
         {
-            string? id=null;bool durable=false;
+            string? id=null;bool durable=false;bool stagingAttempted=false;
             try
             {
-                                Ready();using var archiveHandle=ValidateSource(archive,extracted,cancellationToken);var preview=MakePlan(selection,cancellationToken);
+                Ready();ValidateLayout();using var archiveHandle=ValidateSource(archive,extracted,cancellationToken);var preview=MakePlan(selection,cancellationToken);
                 CheckApproval(preview,selection,approved);
                 if(preview.Ops.Length==0)return new(PackageResult.NoChanges,null,"Все выбранные файлы уже совпадают.");
+                id=Guid.NewGuid().ToString("N");var stageRoot=StageRoot(id);ValidateLayout(stageRoot);
                 using var guard=Lock(true);var p=MakePlan(selection,cancellationToken);CheckApproval(p,selection,approved);
                 if(p.Ops.Length==0)return new(PackageResult.NoChanges,null,"Изменений нет.");
                 var parents=ParentPaths(p.Ops).Select(path=>new ParentEvidence(path,PackageFileSafety.Evidence(path,true))).ToArray();
-                byte[] key=Key(true);id=Guid.NewGuid().ToString("N");var stageRoot=StageRoot(id);
-                VerifyAncestors(stageRoot);NewDir(stageRoot);
+                byte[] key=Key(true);ValidateLayout(stageRoot);
+                VerifyAncestors(stageRoot);stagingAttempted=true;NewDir(stageRoot);
                 if(PackageFileSafety.Evidence(stageRoot,true).Volume!=PackageFileSafety.Evidence(prep.Game,true).Volume)throw Bad("Staging на другом томе.");
                 var sealedOps=new List<Op>();
                 foreach(var op in p.Ops)
@@ -361,7 +412,7 @@ internal sealed class BaseRuTransaction
                 cancellationToken.ThrowIfCancellationRequested();Durable(Journal(id),Seal(intent,key));durable=true;
                 return Move(intent,key,false);
             }
-            catch(Exception ex) when(Expected(ex)){return new(durable?PackageResult.NeedsRecovery:PackageResult.Blocked,durable?id:null,ex.Message+(id!=null&&!durable?" Изолированный staging сохранён, игра не изменена: "+StageRoot(id)+".":""));}
+            catch(Exception ex) when(Expected(ex)){return new(durable?PackageResult.NeedsRecovery:PackageResult.Blocked,durable?id:null,ex.Message+(id!=null&&stagingAttempted&&!durable?" Возможен остаток изолированного staging; игра не изменена: "+StageRoot(id)+".":""));}
         }
     }
     private bool RollbackMarked(Intent p,byte[] key)
@@ -376,7 +427,7 @@ internal sealed class BaseRuTransaction
     }
     private BaseRuOutcome Move(Intent p,byte[] key,bool rollback)
     {
-        Ready();DirectoryOrdinary(StageRoot(p.Id));VerifyAncestors(StageRoot(p.Id));VerifyParents(p);
+        Ready();ValidateLayout(StageRoot(p.Id));DirectoryOrdinary(StageRoot(p.Id));VerifyAncestors(StageRoot(p.Id));VerifyParents(p);
         if(!rollback&&RollbackMarked(p,key))throw Bad("Уже начат откат.");
         Location[] states=p.Ops.Select(o=>Locate(p,o)).ToArray();
         if(rollback&&!RollbackMarked(p,key))Durable(Marker(p.Id),Seal(p.Id,key));
@@ -403,7 +454,7 @@ internal sealed class BaseRuTransaction
     private BaseRuOutcome Continue(string id,bool? rollback)
     {
         lock(Gate)
-        {try{CheckId(id);using var guard=Lock(false);var key=Key(false);var p=Load(id,key);VerifyParents(p);
+        {try{CheckId(id);ValidateLayout(StageRoot(id));using var guard=Lock(false);var key=Key(false);var p=Load(id,key);VerifyParents(p);
             return rollback.HasValue?Move(p,key,rollback.Value):Summary(p,p.Ops.Select(o=>Locate(p,o)).ToArray(),RollbackMarked(p,key));}
          catch(Exception ex) when(Expected(ex)){return new(PackageResult.NeedsRecovery,id,ex.Message);} }
     }
