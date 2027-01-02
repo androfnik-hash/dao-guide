@@ -15,7 +15,7 @@
           <Border BorderBrush="{DynamicResource Bronze}" BorderThickness="0,1,0,0" Margin="12,22,12,0"/>
         </StackPanel>
         <StackPanel DockPanel.Dock="Bottom" Margin="18,14">
-          <TextBlock FontSize="15" Foreground="{DynamicResource Muted}" Text="Спойлеры скрыты"/>
+          <TextBlock x:Name="SpoilerStatus" FontSize="15" Foreground="{DynamicResource Muted}" Text="Спойлеры скрыты"/>
           <TextBlock FontSize="12" Foreground="{DynamicResource Muted}" Text="© 2027 DAO Guide"/>
         </StackPanel>
         <ScrollViewer VerticalScrollBarVisibility="Auto">

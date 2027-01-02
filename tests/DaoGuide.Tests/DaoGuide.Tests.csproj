@@ -9,5 +9,6 @@
   <ItemGroup>
     <Compile Include="../../src/DaoGuide/Models/*.cs;../../src/DaoGuide/Services/*.cs" />
     <EmbeddedResource Include="../../src/DaoGuide/Content/ru.json" Condition="Exists('../../src/DaoGuide/Content/ru.json')" LogicalName="DaoGuide.Content.ru.json" />
+    <EmbeddedResource Include="../../src/DaoGuide/Content/route.ru.json" Condition="Exists('../../src/DaoGuide/Content/route.ru.json')" LogicalName="DaoGuide.Content.route.ru.json" WithCulture="false" />
   </ItemGroup>
 </Project>

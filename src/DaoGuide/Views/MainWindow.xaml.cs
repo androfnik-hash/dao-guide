@@ -46,7 +46,7 @@ public partial class MainWindow : Window
 
     private Button Button(string title, Action action, string? style = null)
     {
-        var caption = new TextBlock { Text = title, FontSize = 16 };
+        var caption = new TextBlock { Text = title, FontSize = 16, TextWrapping = TextWrapping.Wrap };
         caption.SetResourceReference(TextBlock.ForegroundProperty, style == "Link" ? "Gold" : "Ink");
         var button = new Button { Content = caption };
         System.Windows.Automation.AutomationProperties.SetName(button, title);
@@ -125,9 +125,13 @@ public partial class MainWindow : Window
         Scroll.ScrollToTop();
         var current = guide.Current;
         var query = Query.Text.Trim();
+        SpoilerStatus.Text = guide.AllowSpoilers && guide.Stage != null
+            ? (progress.Hidden.Contains("route") ? "Разрешён выбранный этап" : "Детали: " + (guide.RouteStages.FirstOrDefault(s => s.Id == guide.Stage)?.Title ?? "выбранный этап"))
+            : "Спойлеры скрыты";
         foreach (Button button in Menu.Children)
         {
-            button.Visibility = progress.Hidden.Contains((string)button.Tag) ? Visibility.Collapsed : Visibility.Visible;
+            button.Visibility = progress.Hidden.Contains((string)button.Tag) || ((string)button.Tag == "route" && guide.RouteStages.Count == 0)
+                ? Visibility.Collapsed : Visibility.Visible;
             bool selected = query.Length == 0 && (string)button.Tag == (current?.Group ?? section);
             button.SetResourceReference(BackgroundProperty, selected ? "Wine" : "TransparentBrush");
             button.SetResourceReference(BorderBrushProperty, selected ? "Gold" : "TransparentBrush");
@@ -144,8 +148,9 @@ public partial class MainWindow : Window
         else if (current != null) ShowArticle(current);
         else if (section == "Главная") Home();
         else if (section == "Настройки") Settings();
-        else List(Guide.Sections[section], guide.Search("").Where(a => section == "favorites"
-            ? progress.Favorites.Contains(a.Id) : a.Group == section));
+        else if (section == "route") RoutePage();
+        else if (section == "favorites") List(Guide.Sections[section], guide.Favorites(progress.Favorites));
+        else List(Guide.Sections[section], guide.Search("").Where(a => a.Group == section));
     }
 
     private void Settings()
@@ -161,7 +166,8 @@ public partial class MainWindow : Window
             box.Unchecked += (_, _) => Render();
             Page.Children.Add(box);
         }
-        Page.Children.Add(Text("Спойлеры остаются скрытыми независимо от видимости разделов.", "Subheading"));
+        if (guide.RouteStages.Count > 0) SpoilerControls("Настройки");
+        Page.Children.Add(Text("Поиск по скрытым разделам не разрешает сюжетные детали.", "Subheading"));
     }
 
     private void List(string heading, IEnumerable<Article> articles, bool search = false)
@@ -194,6 +200,13 @@ public partial class MainWindow : Window
         ((TextBlock)setup.Content).FontSize = 19;
         setup.Padding = new Thickness(22, 14, 22, 14);
         if (!progress.Hidden.Contains("setup")) hero.Children.Add(setup);
+        if (!progress.Hidden.Contains("route") && guide.RouteStages.Count > 0)
+        {
+            var route = Button("Открыть маршрут Origins", () => Select("route"));
+            route.Margin = new Thickness(0, 10, 0, 0);
+            route.HorizontalAlignment = HorizontalAlignment.Left;
+            hero.Children.Add(route);
+        }
         var frame = new Border
         {
             Child = hero, Padding = new Thickness(32, compact ? 20 : 42, 32, compact ? 20 : 42),
@@ -257,6 +270,7 @@ public partial class MainWindow : Window
     {
         Page.Children.Add(Text(article.Title, "Heading"));
         Page.Children.Add(Mark("В избранное", progress.Favorites, article.Id));
+        RouteArticleNavigation(article);
         if (article.Id == "setup") ShowPreparation();
         foreach (var block in article.Blocks)
         {
@@ -274,12 +288,8 @@ public partial class MainWindow : Window
             if (source.Url == null) Page.Children.Add(Text(source.Name));
             else Page.Children.Add(Button(source.Name + " ↗", () => External(source.Url), "Link"));
         }
-        var visible = guide.Search("");
-        foreach (var id in article.Links ?? [])
-        {
-            var target = visible.FirstOrDefault(a => a.Id == id);
-            if (target != null) Page.Children.Add(Button(target.Title + " →", () => Open(id), "Link"));
-        }
+        foreach (var target in guide.LinksFor(article))
+            Page.Children.Add(Button(target.Title + " →", () => Open(target.Id), "Link"));
     }
 
     private CheckBox Mark(string title, HashSet<string> items, string id)

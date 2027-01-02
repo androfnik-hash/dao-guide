@@ -11,6 +11,7 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Content/ru.json" />
+    <EmbeddedResource Include="Content/route.ru.json" Condition="Exists('Content/route.ru.json')" LogicalName="DaoGuide.Content.route.ru.json" WithCulture="false" />
     <EmbeddedResource Include="../../packaging/RuntimeTerms.txt" LogicalName="DaoGuide.RuntimeTerms.txt" />
   </ItemGroup>
 </Project>
