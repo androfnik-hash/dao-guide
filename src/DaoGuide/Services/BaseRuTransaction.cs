@@ -152,7 +152,7 @@ internal sealed class BaseRuTransaction
             if(rel.StartsWith(a+"/",StringComparison.OrdinalIgnoreCase))return a;
         throw Bad("Путь не входит в разрешённую область игры.");
     }
-    private Plan MakePlan(BaseRuSelection selection,CancellationToken cancel)
+    private Plan MakePlan(BaseRuSelection selection,CancellationToken cancel,bool checkSpace=true)
     {
         Ready();
         var groups=new Dictionary<string,(bool Dir,List<BaseRuEntry> Files)>(StringComparer.OrdinalIgnoreCase);
@@ -181,7 +181,7 @@ internal sealed class BaseRuTransaction
             group.Files.Add(f);bytes=checked(bytes+f.Bytes);
         }
         var ops=groups.OrderBy(g=>g.Key,StringComparer.Ordinal).Select((g,i)=>new Op(i,g.Key,g.Value.Dir,g.Value.Files.ToArray())).ToArray();
-        if(ops.Length>0 && new DriveInfo(Path.GetPathRoot(prep.Game)!).AvailableFreeSpace < bytes+64*1024*1024)
+        if(checkSpace && ops.Length>0 && new DriveInfo(Path.GetPathRoot(prep.Game)!).AvailableFreeSpace < bytes+64*1024*1024)
             throw Bad("Недостаточно свободного места для staging.");
         return new(ops,identical,bytes,matched.OrderBy(x=>x.Path,StringComparer.Ordinal).ToArray());
     }
@@ -356,7 +356,7 @@ internal sealed class BaseRuTransaction
                     parents,
                     PackageFileSafety.Evidence(stageRoot,true));
                 VerifyParents(intent);
-                var latest=MakePlan(selection,cancellationToken);
+                var latest=MakePlan(selection,cancellationToken,checkSpace:false);
                 CheckApproval(latest,selection,approved);
                 cancellationToken.ThrowIfCancellationRequested();Durable(Journal(id),Seal(intent,key));durable=true;
                 return Move(intent,key,false);

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1050" viewBox="0 0 1400 1050" role="img" aria-labelledby="title desc">
-<title id="title">DAO Guide — дорожная карта разработки</title><desc id="desc">Выпущена 0.2.1, в разработке 0.3.0, следующий этап 0.3.1; далее планы 0.4.0–1.0.</desc>
+<title id="title">DAO Guide — дорожная карта разработки</title><desc id="desc">Выпущена 0.2.1, реализована 0.3.0, кандидат 0.3.1; далее планы 0.4.0–1.0.</desc>
 <defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#151a20"/><stop offset="1" stop-color="#262018"/></linearGradient><linearGradient id="bar"><stop stop-color="#853636"/><stop offset="1" stop-color="#563032"/></linearGradient></defs>
 <rect width="1400" height="1050" fill="url(#bg)"/>
 <rect x="22" y="22" width="1356" height="1006" rx="16" stroke="#95754a" stroke-width="2" fill="none"/>
@@ -24,7 +24,7 @@
 <rect width="626" height="157" rx="8" fill="#22282c" stroke="#e2b568" stroke-width="1.6"/>
 <rect width="5" height="157" rx="2" fill="#e2b568"/>
 <text x="23" y="34" fill="#e2b568" font-size="24" font-weight="700">0.3.0</text>
-<text x="600" y="32" fill="#e2b568" font-size="14" font-weight="700" letter-spacing="1" text-anchor="end">В РАЗРАБОТКЕ</text>
+<text x="600" y="32" fill="#e2b568" font-size="14" font-weight="700" letter-spacing="1" text-anchor="end">КОД ГОТОВ</text>
 <line x1="23" y1="46" x2="602" y2="46" stroke="#48443d"/>
 <text x="23" y="78" fill="#f3e5c7" font-size="25" font-weight="700">Маршрут Origins</text>
 <text x="23" y="109" fill="#c6c8c6" font-size="19">15 глав прохождения Дрюпсвелла</text>
@@ -33,7 +33,7 @@
 <rect width="626" height="157" rx="8" fill="#22282c" stroke="#d29b70" stroke-width="1.6"/>
 <rect width="5" height="157" rx="2" fill="#d29b70"/>
 <text x="23" y="34" fill="#d29b70" font-size="24" font-weight="700">0.3.1</text>
-<text x="600" y="32" fill="#d29b70" font-size="14" font-weight="700" letter-spacing="1" text-anchor="end">СЛЕДУЮЩИЙ ЭТАП</text>
+<text x="600" y="32" fill="#d29b70" font-size="14" font-weight="700" letter-spacing="1" text-anchor="end">КАНДИДАТ</text>
 <line x1="23" y1="46" x2="602" y2="46" stroke="#48443d"/>
 <text x="23" y="78" fill="#f3e5c7" font-size="25" font-weight="700">Мастер подготовки</text>
 <text x="23" y="109" fill="#c6c8c6" font-size="19">Простые объяснения каждого компонента</text>
@@ -84,5 +84,5 @@
 <text x="23" y="109" fill="#c6c8c6" font-size="19">Полировка, ошибки и решения</text>
 <text x="23" y="134" fill="#c6c8c6" font-size="19">Завершённый справочник Origins</text></g>
 <line x1="62" y1="968" x2="1338" y2="968" stroke="#8e734e"/>
-<text x="63" y="998" fill="#c2b39e" font-size="18">Этапы после 0.3.1 — планы без обещанных сроков. Релизы: проверка, аудит, ручная приёмка.</text>
+<text x="63" y="998" fill="#c2b39e" font-size="18">Этапы после 0.3.1 — планы без обещанных сроков. Релизы: проверка, аудит, приёмка по регламенту.</text>
 </g></svg>
