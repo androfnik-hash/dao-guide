@@ -49,6 +49,9 @@ static class SetupWizardTests
         check(grouped.PageIndex == 2, "Legacy language index maps to grouped Russian page");
         grouped.BackPage();
         check(grouped.PageIndex == 1, "Grouped back returns to DLC");
+        string packages = Directory.CreateDirectory(Path.Combine(root, "Packages")).FullName;
+        grouped.SetPackageRoot(packages); grouped.Save(path);
+        check(SetupWizard.Load(path).PackageRoot == packages && Rejected(() => grouped.SetPackageRoot("relative")), "Prepared package root persists safely");
         grouped.AdvancePage(WizardCompletion.Manual);
         check(grouped.PageIndex == 2 && grouped.CompletionAt(1) == WizardCompletion.Skipped
             && grouped.CompletionAt(2) == WizardCompletion.Manual && grouped.CompletionAt(5) == WizardCompletion.Manual,

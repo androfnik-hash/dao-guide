@@ -15,7 +15,7 @@ public partial class MainWindow
 
     private void ShowPreparation()
     {
-        try { if (wizard == null) { wizard = SetupWizard.Load(WizardPath); if (wizard.Game.Length > 0) gamePath = wizard.Game; if (wizard.Documents.Length > 0) documentsPath = wizard.Documents; } }
+        try { if (wizard == null) { wizard = SetupWizard.Load(WizardPath); if (wizard.Game.Length > 0) gamePath = wizard.Game; if (wizard.Documents.Length > 0) documentsPath = wizard.Documents; if (wizard.PackageRoot.Length > 0) packageRoot = wizard.PackageRoot; } }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             Page.Children.Add(Text("Не удалось прочитать состояние мастера: " + ex.Message));

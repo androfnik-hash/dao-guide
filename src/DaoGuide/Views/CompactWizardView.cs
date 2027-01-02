@@ -11,7 +11,7 @@ public partial class MainWindow
     private void PickPackageRoot(TextBlock status)
     {
         var dialog = new OpenFolderDialog { Title = "Выберите папку Packages с подготовленными наборами" };
-        if (dialog.ShowDialog(this) == true) { packageRoot = dialog.FolderName; status.Text = "Папка пакетов выбрана."; }
+        if (dialog.ShowDialog(this) == true) TryStep(() => { packageRoot = Preparation.SafePath(dialog.FolderName); wizard?.SetPackageRoot(packageRoot); wizard?.Save(WizardPath); status.Text = "Папка пакетов выбрана."; }, status);
     }
 
     private string? PreparedFolder(string id, TextBlock status)
@@ -82,6 +82,10 @@ public partial class MainWindow
         var engine = new BaseRuTransaction(prep);
         var dlcStatus = Text(""); dlcStatus.Visibility = Visibility.Collapsed;
         void InstallDlc() { if (dlc.IsChecked == true) { dlcStatus.Visibility = Visibility.Visible; RunDazipPrepared(prep, "ru-dlc", instructions, dlcStatus); } }
+        void OfferDlcOnly()
+        {
+            if (dlc.IsChecked == true && Confirm("Продолжить только с переводом DLC?", "Основная игра", "Выбранные файлы основной игры не были установлены. Вы можете подготовить перевод DLC отдельно.")) InstallDlc();
+        }
         void SetLanguage()
         {
             if (!File.Exists(prep.Ini)) { status.Text += "\nВыберите русский язык в настройках после первого запуска игры."; return; }
@@ -102,12 +106,12 @@ public partial class MainWindow
                 if (dlc.IsChecked == true) InstallDlc(); else status.Text = "Ничего не выбрано.";
                 return;
             }
-            var folder = PreparedFolder("base-ru", status); if (folder == null) return;
+            var folder = PreparedFolder("base-ru", status); if (folder == null) { OfferDlcOnly(); return; }
             WizardOperation("Проверка выбранных компонентов", token => engine.PreviewPrepared(folder, selection, token), preview =>
             {
                 if (preview.State == PackageResult.NoChanges) { status.Text = "Без изменений · выбранные файлы уже совпадают."; SetLanguage(); InstallDlc(); return; }
-                if (preview.State != PackageResult.Prepared) { status.Text = "Требуется действие: " + preview.Message; return; }
-                if (!Confirm("Установить выбранный перевод?", prep.Game, $"Новых файлов: {preview.NewFiles}; уже совпадают: {preview.IdenticalFiles}. Используйте только законно полученный пакет. Отличающиеся файлы не заменяются; игра и лаунчер должны быть закрыты.")) return;
+                if (preview.State != PackageResult.Prepared) { status.Text = "Требуется действие: " + preview.Message; if (preview.State != PackageResult.NeedsRecovery) OfferDlcOnly(); return; }
+                if (!Confirm("Установить выбранный перевод?", prep.Game, $"Новых файлов: {preview.NewFiles}; уже совпадают: {preview.IdenticalFiles}. Используйте только законно полученный пакет. Отличающиеся файлы не заменяются; игра и лаунчер должны быть закрыты.")) { status.Text = "Основной перевод не установлен: отменено."; OfferDlcOnly(); return; }
                 WizardOperation("Установка русского языка", token => engine.ApplyPrepared(folder, selection, token, preview), result =>
                 {
                     status.Text = result.State == PackageResult.Committed ? "Выбранные файлы установлены." : LocalState(result.State) + ": " + result.Message;

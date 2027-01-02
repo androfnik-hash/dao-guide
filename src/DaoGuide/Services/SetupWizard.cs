@@ -34,13 +34,27 @@ public sealed class SetupWizard
         state = state with { Index = PageSteps[Math.Min(page + 1, PageSteps.Length - 1)][0] };
     }
     private sealed record State(int Version, int Index, string Game, string Documents,
-        Dictionary<string, WizardCompletion> Completed);
+        Dictionary<string, WizardCompletion> Completed, string? PackageRoot = null);
     private State state = new(1, 0, "", "", []);
     private bool validPaths;
     public bool Recovered { get; private set; }
     public int Index => state.Index;
     public string Game => state.Game;
     public string Documents => state.Documents;
+    public string PackageRoot
+    {
+        get
+        {
+            try { if (state.PackageRoot is not { Length: > 0 and <= 4096 } root) return ""; string safe = Preparation.SafePath(root); return Directory.Exists(safe) ? safe : ""; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException) { return ""; }
+        }
+    }
+    public void SetPackageRoot(string input)
+    {
+        string root = Preparation.SafePath(input);
+        if (root.Length > 4096 || !Directory.Exists(root)) throw new InvalidDataException("Папка пакетов не найдена.");
+        state = state with { PackageRoot = root };
+    }
     public WizardCompletion CompletionAt(int index) => state.Completed.GetValueOrDefault(Steps[index].Id);
     public bool Finished => Index == Steps.Count - 1 && CompletionAt(Index) != WizardCompletion.Pending;
 
@@ -58,7 +72,7 @@ public sealed class SetupWizard
                 || value.Completed.Any(p => !Steps.Any(s => s.Id == p.Key) || !Enum.IsDefined(p.Value))
                 || (value.Index > 0 && value.Completed.GetValueOrDefault("paths") != WizardCompletion.Manual))
                 throw new JsonException("Неизвестный формат мастера.");
-            result.state = value;
+            result.state = value.PackageRoot?.Length > 4096 ? value with { PackageRoot = null } : value;
         }
         catch (JsonException) { result.Recovered = true; }
         return result;
@@ -72,7 +86,7 @@ public sealed class SetupWizard
             throw new InvalidDataException("Папки игры и документов должны быть раздельными.");
         bool same = string.Equals(Game, prep.Game, StringComparison.OrdinalIgnoreCase)
             && string.Equals(Documents, prep.Documents, StringComparison.OrdinalIgnoreCase);
-        state = new(1, 1, prep.Game, prep.Documents, same ? state.Completed : []);
+        state = new(1, 1, prep.Game, prep.Documents, same ? state.Completed : [], state.PackageRoot);
         state.Completed["paths"] = WizardCompletion.Manual;
         validPaths = true;
     }
