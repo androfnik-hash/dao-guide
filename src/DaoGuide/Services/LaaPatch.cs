@@ -220,13 +220,17 @@ internal sealed class LaaPatch(Preparation prep)
         {
             string? id = null;
             bool intent = false;
+            string checkpoint = "check-ready";
             try
             {
                 CheckReady();
                 string target = Target;
+                checkpoint = "pin-target-parents";
                 using var pins = new PackageFileSafety.ParentPins(Path.GetDirectoryName(target)!, Path.GetDirectoryName(prep.Game)!);
                 // No other writer can open the retained original handle; DELETE share permits ReplaceFile.
+                checkpoint = "open-original";
                 using var original = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                checkpoint = "inspect-original";
                 var snapshot = Inspect(original, target);
                 if (approved != snapshot.Plan) return Block("Предпросмотр устарел. Повторите проверку.");
                 if (approved.AlreadyEnabled) return new(PackageResult.NoChanges, null, "Флаг уже установлен.");
@@ -234,20 +238,30 @@ internal sealed class LaaPatch(Preparation prep)
                     return Block("DAOrigins.exe доступен только для чтения.");
                 if (new DriveInfo(Path.GetPathRoot(target)!).AvailableFreeSpace < snapshot.Before.LongLength * 4 + 16 * 1024 * 1024)
                     return Block("Недостаточно места для резервной копии и временных файлов.");
+                checkpoint = "create-history";
                 EnsureHistory();
+                checkpoint = "pin-history";
                 using var historyPins = new PackageFileSafety.ParentPins(History);
+                checkpoint = "lock-history";
                 using var guard = LockHistory();
+                checkpoint = "journal-key";
                 byte[] key = Key();
                 id = Guid.NewGuid().ToString("N");
                 string stageRoot = StageRoot(id);
+                checkpoint = "stage-layout";
                 ValidateLayout(stageRoot);
+                checkpoint = "create-stage";
                 CreateDirectoryExclusive(stageRoot);
+                checkpoint = "pin-stage";
                 using var stagePins = new PackageFileSafety.ParentPins(stageRoot);
                 string backup = Path.Combine(stageRoot, "original.bin");
                 string stage = Path.Combine(stageRoot, "patched.bin");
                 string displaced = Path.Combine(stageRoot, "displaced.bin");
+                checkpoint = "write-backup";
                 var backupId = CreateVerified(backup, snapshot.Before);
+                checkpoint = "write-replacement";
                 var stageId = CreateVerified(stage, snapshot.After);
+                checkpoint = "record-intent";
                 var record = new Journal(id, approved, snapshot.Identity, stageId, null, "Prepared", backupId,
                     PackageFileSafety.Evidence(stageRoot, true), PackageFileSafety.Evidence(Path.GetDirectoryName(target)!, true));
                 historyPins.Verify();
@@ -255,7 +269,9 @@ internal sealed class LaaPatch(Preparation prep)
                 intent = true;
                 CheckReady();
                 pins.Verify(); stagePins.Verify();
+                checkpoint = "stage-layout";
                 ValidateLayout(stageRoot);
+                checkpoint = "verify-before-replace";
                 if (PackageFileSafety.Evidence(target, false) != snapshot.Identity
                     || ReadHash(target, approved.Bytes) != approved.OriginalSha256
                     || PackageFileSafety.Evidence(stage, false) != stageId
@@ -266,25 +282,44 @@ internal sealed class LaaPatch(Preparation prep)
                 // Windows ReplaceFile is atomic on the selected NTFS volume, but not a CAS on file identity.
                 // A hostile process with the same user rights could race the leaf name; post-checks
                 // identify ambiguity and preserve the original and displaced objects, not magically prevent it.
+                checkpoint = "replace-file";
                 fault?.Invoke(LaaCheckpoint.BeforeApplyReplace);
                 File.Replace(stage, target, displaced, ignoreMetadataErrors: false);
                 fault?.Invoke(LaaCheckpoint.AfterApplyReplace);
+                checkpoint = "pin-and-layout-check-after-replace";
                 pins.Verify(); stagePins.Verify();
+                checkpoint = "stage-layout";
                 ValidateLayout(stageRoot);
+                checkpoint = "target-evidence-after-replace";
                 var patched = PackageFileSafety.Evidence(target, false);
-                if (!AfterReplacement(patched, stageId, snapshot.Identity)
-                    || ReadHash(target, approved.Bytes) != approved.PatchedSha256
-                    || ReadHash(displaced, approved.Bytes) != approved.OriginalSha256
-                    || PackageFileSafety.Evidence(displaced, false) != snapshot.Identity)
-                    throw Bad("Итог замены не подтверждён; сохранены оригинал и журнал.");
+                checkpoint = "verify-replacement-identity";
+                if (!SameObject(patched, stageId)) throw Bad("Идентичность установленного файла не совпала.");
+                checkpoint = "verify-replacement-security";
+                if (patched.SecurityHash != snapshot.Identity.SecurityHash) throw Bad("Метаданные безопасности установленного файла не совпали.");
+                checkpoint = "verify-replacement-attributes";
+                if (patched.Attributes != snapshot.Identity.Attributes) throw Bad("Атрибуты установленного файла не совпали.");
+                checkpoint = "verify-replacement-hash";
+                if (ReadHash(target, approved.Bytes) != approved.PatchedSha256) throw Bad("SHA-256 установленного файла не совпал.");
+                checkpoint = "verify-displaced-hash";
+                if (ReadHash(displaced, approved.Bytes) != approved.OriginalSha256) throw Bad("SHA-256 исходного перемещённого файла не совпал.");
+                checkpoint = "verify-displaced-identity";
+                var oldIdentity = PackageFileSafety.Evidence(displaced, false);
+                if (oldIdentity != snapshot.Identity)
+                {
+                    if (!SameObject(oldIdentity, snapshot.Identity)) checkpoint = "verify-displaced-file-id";
+                    else if (oldIdentity.SecurityHash != snapshot.Identity.SecurityHash) checkpoint = "verify-displaced-security";
+                    else if (oldIdentity.Attributes != snapshot.Identity.Attributes) checkpoint = "verify-displaced-attributes";
+                    throw Bad("Идентичность исходного перемещённого файла не совпала.");
+                }
                 historyPins.Verify();
+                checkpoint = "save-committed";
                 Save(record with { Patched = patched, State = "Committed" }, key);
                 return new(PackageResult.Committed, id, "Флаг LAA установлен; оригинал сохранён и проверен.");
             }
             catch (Exception ex) when (Recoverable(ex))
             {
                 return new(intent ? PackageResult.NeedsRecovery : PackageResult.Blocked, id,
-                    ex.Message + (intent ? " Проверьте ID операции и резервную копию; повторная запись не выполнялась." : ""));
+                    ex.Message + $" [LAA:{checkpoint};{ex.GetType().Name};0x{ex.HResult:X8}]" + (intent ? " Проверьте ID операции и резервную копию; повторная запись не выполнялась." : ""));
             }
         }
     }

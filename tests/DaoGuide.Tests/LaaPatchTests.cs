@@ -63,7 +63,13 @@ static class LaaPatchTests
         check(!plan.AlreadyEnabled && plan.OriginalSha256 == Hash(original) && plan.Path == exe
             && File.ReadAllBytes(exe).SequenceEqual(original) && !Directory.Exists(store), "LAA read-only preview and original hash");
         var outcome = service.Apply(plan);
-        check(outcome.State == PackageResult.Committed && outcome.Id != null, "LAA exact synthetic patch is committed");
+        // On CI do not include arbitrary exception/path text; the fixed diagnostic suffix is safe.
+        string diagnostic = outcome.Message;
+        int marker = diagnostic.IndexOf("[LAA:", StringComparison.Ordinal);
+        int close = marker < 0 ? -1 : diagnostic.IndexOf(']', marker);
+        string safeCode = marker >= 0 && close > marker ? diagnostic[marker..(close + 1)] : "no-checkpoint";
+        check(outcome.State == PackageResult.Committed && outcome.Id != null,
+            "LAA exact synthetic patch is committed (state=" + outcome.State + ", " + safeCode + ")");
         var patched = File.ReadAllBytes(exe);
         int pe = BinaryPrimitives.ReadInt32LittleEndian(original.AsSpan(0x3c));
         int offset = pe + 22;
