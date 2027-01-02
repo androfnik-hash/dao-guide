@@ -15,6 +15,7 @@ static class PreparationTests
 
     public static void Run(Action<bool,string> check)
     {
+        check(Preparation.BlockingProcessNames.Contains("DAOriginsLauncher") && Preparation.BlockingProcessNames.Contains("DAOriginsConfig") && Preparation.BlockingProcessNames.Contains("DAOrigins") && Preparation.BlockingProcessNames.Contains("DAUpdater"),"DAO launcher/configurator/updater process guards included");
         var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         var steam = Path.Combine(root, "Steam");
         var library = Path.Combine(root, "Вторая библиотека");

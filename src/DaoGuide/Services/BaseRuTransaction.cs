@@ -147,7 +147,7 @@ internal sealed class BaseRuTransaction
                 throw Bad("Путь staging пересекается с игрой, документами или журналом.");
         }
     }
-    private void Ready(){if(!OperatingSystem.IsWindows()||prep.IsGameRunning)throw Bad("Закройте игру и конфигуратор; требуется Windows.");}
+    private void Ready(){if(!OperatingSystem.IsWindows()||prep.IsGameRunning)throw Bad("Закройте игру, лаунчер, конфигуратор и DAUpdater; требуется Windows.");}
     private static Dictionary<string,bool> Inventory(IEnumerable<BaseRuEntry> files)
     {
         var result=new Dictionary<string,bool>(StringComparer.OrdinalIgnoreCase);
@@ -179,22 +179,37 @@ internal sealed class BaseRuTransaction
         }
         return result;
     }
-    private FileStream ValidateSource(string archive,string extracted,CancellationToken cancel)
+    private FileStream? ValidateSource(string? archive,string extracted,BaseRuSelection selection,CancellationToken cancel)
     {
-        archive=Preparation.SafePath(archive); extracted=Preparation.SafePath(extracted);
-        if(Under(archive,extracted)||Under(extracted,prep.Game)||Under(prep.Game,extracted)||Under(archive,prep.Game)
-            ||Under(extracted,prep.Documents)||Under(prep.Documents,extracted)||Under(archive,prep.Documents)
-            ||Under(extracted,prep.PackageStore)||Under(prep.PackageStore,extracted)||Under(archive,prep.PackageStore))
-            throw Bad("Выберите независимую папку распаковки и архив вне игры/документов.");
-        VerifyAncestors(archive); VerifyAncestors(extracted); ExactName(extracted);
-        var archiveHandle=OpenVerified(archive,outer:true);
-        try { HashCopy(archiveHandle,profile.ArchiveBytes,profile.ArchiveSha256,null,cancel,outer:true);
-        var expected=Inventory(profile.Files); var found=ListTree(extracted);
-        if(expected.Count!=found.Count||expected.Any(e=>!found.TryGetValue(e.Key,out bool d)||d!=e.Value))
-            throw Bad("Состав распакованной папки не соответствует профилю.");
-        foreach(var f in profile.Files)
-        { using var file=OpenVerified(PathFor(extracted,f.Path));HashCopy(file,f.Bytes,f.Sha256,null,cancel); }
-        return archiveHandle; } catch {archiveHandle.Dispose();throw;}
+        extracted=Preparation.SafePath(extracted);
+        string source=CanonicalDirectory(extracted);
+        var roots=new[]{prep.Game,prep.Documents,prep.PackageStore}.Select(CanonicalDirectory).ToArray();
+        if(roots.Any(root=>Overlap(source,root)))
+            throw Bad("Выберите независимую папку пакета вне игры, документов и журнала.");
+        VerifyAncestors(extracted); ExactName(extracted);
+        FileStream? archiveHandle=null;
+        try {
+            if(archive!=null)
+            {
+                archive=Preparation.SafePath(archive);
+                string canonicalArchive=CanonicalDirectory(Path.GetDirectoryName(archive)!)+"\\"+Path.GetFileName(archive);
+                if(Under(canonicalArchive,source)||roots.Any(root=>Under(canonicalArchive,root)))
+                    throw Bad("Выберите исходный архив вне игры, документов и папки пакета.");
+                VerifyAncestors(archive);
+                archiveHandle=OpenVerified(archive,outer:true);
+                HashCopy(archiveHandle,profile.ArchiveBytes,profile.ArchiveSha256,null,cancel,outer:true);
+            }
+            var found=ListTree(extracted);
+            // Legacy archive mode still requires every entry. Prepared mode requires every selected
+            // file and permits only exact known optional files; empty or unrelated trees are rejected.
+            var files=archive!=null?profile.Files:profile.Files.Where(f=>selection.Includes(f.Category)||found.ContainsKey(f.Path)).ToArray();
+            var expected=Inventory(files);
+            if(expected.Count!=found.Count||expected.Any(e=>!found.TryGetValue(e.Key,out bool d)||d!=e.Value))
+                throw Bad("Состав папки пакета не соответствует выбранным компонентам.");
+            foreach(var f in files)
+            { using var file=OpenVerified(PathFor(extracted,f.Path));HashCopy(file,f.Bytes,f.Sha256,null,cancel); }
+            return archiveHandle;
+        } catch {archiveHandle?.Dispose();throw;}
     }
     private static string Anchor(string rel)
     {
@@ -237,28 +252,32 @@ internal sealed class BaseRuTransaction
     }
     // The local preview binds the exact profile, selected categories, target roots, new operations and
     // observed target/parent file identities. No fingerprint authorizes a different or stale plan.
-    private string Fingerprint(Plan p,BaseRuSelection selection)
+    private string Fingerprint(Plan p,BaseRuSelection selection,string? archive,string extracted)
     {
         var scope=new {
-            prep.Game, prep.Documents, profile.ArchiveSha256,Selection=selection,p.Identical,p.Bytes,p.Matched,
+            prep.Game, prep.Documents, profile.ArchiveSha256,Archive=archive,Source=CanonicalDirectory(extracted),Selection=selection,p.Identical,p.Bytes,p.Matched,
             Parents=ParentPaths(p.Ops).Select(path=>new ParentEvidence(path,PackageFileSafety.Evidence(path,true))).ToArray(),
             Ops=p.Ops.Select(o=>new {o.Rel,o.Directory,Files=o.Files.Select(f=>new {f.Path,f.Bytes,f.Sha256}).ToArray()}).ToArray()
         };
         return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(scope)));
     }
-    private void CheckApproval(Plan p,BaseRuSelection selection,BaseRuPreview? approved)
+    private void CheckApproval(Plan p,BaseRuSelection selection,BaseRuPreview? approved,string? archive,string extracted)
     {
         if(approved==null||approved.Selection!=selection||
             approved.State!=(p.Ops.Length==0?PackageResult.NoChanges:PackageResult.Prepared)||
             approved.NewFiles!=p.Ops.Sum(o=>o.Files.Length)||approved.IdenticalFiles!=p.Identical||
             approved.NewBytes!=p.Bytes||approved.Operations!=p.Ops.Length||
-            approved.Fingerprint!=Fingerprint(p,selection))
+            approved.Fingerprint!=Fingerprint(p,selection,archive,extracted))
             throw Bad("Предварительный план изменился. Постройте и подтвердите новый план.");
     }
     internal BaseRuPreview Preview(string archive,string extracted,BaseRuSelection selection,CancellationToken cancellationToken=default)
+        => PreviewCore(archive ?? "",extracted,selection,cancellationToken);
+    internal BaseRuPreview PreviewPrepared(string extracted,BaseRuSelection selection,CancellationToken cancellationToken=default)
+        => PreviewCore(null,extracted,selection,cancellationToken);
+    private BaseRuPreview PreviewCore(string? archive,string extracted,BaseRuSelection selection,CancellationToken cancellationToken)
     {
-        try{Ready();ValidateLayout();using var archiveHandle=ValidateSource(archive,extracted,cancellationToken);var p=MakePlan(selection,cancellationToken);
-            return new(p.Ops.Length==0?PackageResult.NoChanges:PackageResult.Prepared,"Проверка точного профиля завершена.",p.Ops.Sum(o=>o.Files.Length),p.Identical,p.Bytes,p.Ops.Length,selection,Fingerprint(p,selection));}
+        try{Ready();ValidateLayout();using var archiveHandle=ValidateSource(archive,extracted,selection,cancellationToken);var p=MakePlan(selection,cancellationToken);
+            return new(p.Ops.Length==0?PackageResult.NoChanges:PackageResult.Prepared,"Проверка точного профиля завершена.",p.Ops.Sum(o=>o.Files.Length),p.Identical,p.Bytes,p.Ops.Length,selection,Fingerprint(p,selection,archive,extracted));}
         catch(Exception ex) when(Expected(ex)){return new(PackageResult.Blocked,ex.Message,0,0,0,0,selection);}
     }
     private static void NewDir(string path)
@@ -374,17 +393,21 @@ internal sealed class BaseRuTransaction
         PackageFileSafety.CheckOrdinaryFile(dst.SafeFileHandle);HashCopy(src,f.Bytes,f.Sha256,dst,cancel);dst.Flush(true);
     }
     internal BaseRuOutcome Apply(string archive,string extracted,BaseRuSelection selection,CancellationToken cancellationToken=default, BaseRuPreview? approved=null)
+        => ApplyCore(archive ?? "",extracted,selection,cancellationToken,approved);
+    internal BaseRuOutcome ApplyPrepared(string extracted,BaseRuSelection selection,CancellationToken cancellationToken=default, BaseRuPreview? approved=null)
+        => ApplyCore(null,extracted,selection,cancellationToken,approved);
+    private BaseRuOutcome ApplyCore(string? archive,string extracted,BaseRuSelection selection,CancellationToken cancellationToken,BaseRuPreview? approved)
     {
         lock(Gate)
         {
             string? id=null;bool durable=false;bool stagingAttempted=false;
             try
             {
-                Ready();ValidateLayout();using var archiveHandle=ValidateSource(archive,extracted,cancellationToken);var preview=MakePlan(selection,cancellationToken);
-                CheckApproval(preview,selection,approved);
+                Ready();ValidateLayout();using var archiveHandle=ValidateSource(archive,extracted,selection,cancellationToken);var preview=MakePlan(selection,cancellationToken);
+                CheckApproval(preview,selection,approved,archive,extracted);
                 if(preview.Ops.Length==0)return new(PackageResult.NoChanges,null,"Все выбранные файлы уже совпадают.");
                 id=Guid.NewGuid().ToString("N");var stageRoot=StageRoot(id);ValidateLayout(stageRoot);
-                using var guard=Lock(true);var p=MakePlan(selection,cancellationToken);CheckApproval(p,selection,approved);
+                using var guard=Lock(true);var p=MakePlan(selection,cancellationToken);CheckApproval(p,selection,approved,archive,extracted);
                 if(p.Ops.Length==0)return new(PackageResult.NoChanges,null,"Изменений нет.");
                 var parents=ParentPaths(p.Ops).Select(path=>new ParentEvidence(path,PackageFileSafety.Evidence(path,true))).ToArray();
                 byte[] key=Key(true);ValidateLayout(stageRoot);
@@ -408,7 +431,7 @@ internal sealed class BaseRuTransaction
                     PackageFileSafety.Evidence(stageRoot,true));
                 VerifyParents(intent);
                 var latest=MakePlan(selection,cancellationToken,checkSpace:false);
-                CheckApproval(latest,selection,approved);
+                CheckApproval(latest,selection,approved,archive,extracted);
                 cancellationToken.ThrowIfCancellationRequested();Durable(Journal(id),Seal(intent,key));durable=true;
                 return Move(intent,key,false);
             }

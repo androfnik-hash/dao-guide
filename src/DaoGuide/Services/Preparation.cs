@@ -17,6 +17,13 @@ public sealed partial class Preparation
     public string Ini { get; }
     internal string PackageStore => store;
     internal bool IsGameRunning => running();
+    internal static IReadOnlyList<string> BlockingProcessNames { get; } = Array.AsReadOnly(new[] { "DAOrigins", "DAOriginsConfig", "DAOriginsLauncher", "DAUpdater" });
+    private static bool IsBlockingProcessRunning(string name)
+    {
+        var processes=Process.GetProcessesByName(name);
+        try { return processes.Length>0; }
+        finally { foreach(var proc in processes) proc.Dispose(); }
+    }
     private readonly string store;
     private readonly Func<bool> running;
     private readonly string exe;
@@ -33,8 +40,7 @@ public sealed partial class Preparation
         Game = SafePath(game);
         Documents = SafePath(documents);
         this.store = SafePath(store);
-        this.running = running ?? (() => Process.GetProcessesByName("DAOrigins").Length > 0 ||
-            Process.GetProcessesByName("DAOriginsConfig").Length > 0);
+        this.running = running ?? (() => BlockingProcessNames.Any(IsBlockingProcessRunning));
         if (!Path.GetFileName(Documents).Equals("Dragon Age", StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(Path.GetFileName(Path.GetDirectoryName(Documents)), "BioWare", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException(@"Выберите папку BioWare\Dragon Age в документах.");

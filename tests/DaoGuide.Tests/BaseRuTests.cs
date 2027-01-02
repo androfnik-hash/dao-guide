@@ -58,6 +58,23 @@ static class BaseRuTests
         Directory.CreateDirectory(Path.GetDirectoryName(existing)!);
         File.Copy(Path.Combine(folder,files[0].Path),existing);
         check(new BaseRuTransaction(prep).Preview(archive,folder,selection).State == PackageResult.Blocked, "Base RU reviewed local profile rejects synthetic archive");
+        var prepared = engine.PreviewPrepared(folder,selection);
+        check(prepared.State==PackageResult.Prepared && prepared.NewFiles==2 && prepared.IdenticalFiles==1,"Base RU prepared source works without original archive");
+        var optionalDoc=Path.Combine(folder,files[^1].Path); var optionalDocDir=Path.GetDirectoryName(optionalDoc)!;
+        File.Delete(optionalDoc); Directory.Delete(optionalDocDir);
+        check(engine.PreviewPrepared(folder,selection).State==PackageResult.Prepared,"Base RU prepared documentation optional");
+        Directory.CreateDirectory(optionalDocDir); File.WriteAllText(optionalDoc,"docs");
+        var selectedFile=Path.Combine(folder,files[2].Path); File.Delete(selectedFile);
+        check(engine.PreviewPrepared(folder,selection).State==PackageResult.Blocked,"Base RU prepared missing selected component rejected");
+        Directory.Delete(Path.GetDirectoryName(selectedFile)!); File.WriteAllText(optionalDoc,"bad!");
+        check(engine.PreviewPrepared(folder,new(true,false,false)).State==PackageResult.Blocked,"Base RU prepared invalid optional documentation rejected");
+        File.WriteAllText(optionalDoc,"docs"); Directory.Delete(Path.Combine(folder,"packages/core_ep1"));
+        check(engine.PreviewPrepared(folder,new(true,false,false)).State==PackageResult.Prepared,"Base RU prepared unselected category may be absent");
+        Directory.CreateDirectory(Path.GetDirectoryName(selectedFile)!); File.WriteAllText(selectedFile,"voiceA");
+        File.WriteAllText(Path.Combine(folder,"extra.txt"),"x");
+        check(engine.PreviewPrepared(folder,selection).State==PackageResult.Blocked,"Base RU prepared extra rejected"); File.Delete(Path.Combine(folder,"extra.txt"));
+        check(engine.ApplyPrepared(folder,selection,default,engine.Preview(archive,folder,selection)).State==PackageResult.Blocked,"Base RU legacy approval cannot authorize prepared source");
+        check(BaseRuTransaction.ForTests(new Preparation(game,docs,store,()=>true),profile).PreviewPrepared(folder,selection).State==PackageResult.Blocked,"Base RU prepared process guard");
         var p = engine.Preview(archive,folder,selection);
         check(p.State == PackageResult.Prepared && p.IdenticalFiles == 1 && p.NewFiles == 2 && p.Operations == 2 && !File.Exists(missing) && engine.ListTransactions().Length == 0,
             "Base RU preview groups missing directory and existing-parent file, no changes");
@@ -148,6 +165,17 @@ static class BaseRuTests
         Directory.Delete(Path.Combine(game,"packages/core_ep1"),false);
         check(ApplyReviewed(engine).State==PackageResult.Blocked,"Base RU missing DLC anchor blocked");
         Directory.CreateDirectory(Path.Combine(game,"packages/core_ep1"));
+        File.Delete(archive);
+        var stale=engine.PreviewPrepared(folder,selection);
+        File.Copy(Path.Combine(folder,files[1].Path),missing);
+        check(engine.ApplyPrepared(folder,selection,default,stale).State==PackageResult.Blocked,"Base RU prepared stale target fingerprint rejected"); File.Delete(missing);
+        File.WriteAllText(selectedFile,"voiceB");
+        check(engine.PreviewPrepared(folder,selection).State==PackageResult.Blocked,"Base RU prepared same-size wrong hash rejected"); File.WriteAllText(selectedFile,"voiceA");
+        var preparedApply=engine.ApplyPrepared(folder,selection,default,engine.PreviewPrepared(folder,selection));
+        check(preparedApply.State==PackageResult.Committed && File.Exists(missing),"Base RU prepared apply exact payload");
+        check(engine.ApplyPrepared(folder,selection,default,engine.PreviewPrepared(folder,selection)).State==PackageResult.NoChanges,"Base RU prepared identical no-op");
+        check(engine.Rollback(preparedApply.Id!).State==PackageResult.RolledBack && !File.Exists(missing),"Base RU prepared rollback exact payload");
+        File.WriteAllBytes(archive,[1,2,3]);
         // Test a replaced parent (same textual path and fresh identity) during resume.
         var pending=ApplyReviewed(interrupted);
         var parent=Path.Combine(game,"packages","core_ep1");

@@ -30,12 +30,18 @@ internal sealed class DazipCacheService
 #endif
 
     internal DazipCacheOutcome Preview(string profileId, string archivePath, string extractedFolder) =>
-        Process(profileId, archivePath, extractedFolder, false);
+        Process(profileId, archivePath ?? "", extractedFolder, false);
     internal DazipCacheOutcome Cache(string profileId, string archivePath, string extractedFolder, bool approved) =>
-        approved ? Process(profileId, archivePath, extractedFolder, true) :
+        approved ? Process(profileId, archivePath ?? "", extractedFolder, true) :
             new(DazipCacheState.Blocked, "Сначала проверьте пакет и подтвердите копирование.", null, []);
 
-    private DazipCacheOutcome Process(string id, string archive, string source, bool copy)
+    internal DazipCacheOutcome PreviewPrepared(string profileId, string extractedFolder) =>
+        Process(profileId, null, extractedFolder, false);
+    internal DazipCacheOutcome CachePrepared(string profileId, string extractedFolder, bool approved) =>
+        approved ? Process(profileId, null, extractedFolder, true) :
+            new(DazipCacheState.Blocked, "Подтвердите копирование.", null, []);
+
+    private DazipCacheOutcome Process(string id, string? archive, string source, bool copy)
     {
         lock (Gate)
         {
@@ -46,16 +52,17 @@ internal sealed class DazipCacheService
             {
                 profile = profiles.SingleOrDefault(x => x.Id == id) ?? throw Bad("Неизвестный пакет.");
                 ValidateProfile(profile);
-                archive = Safe(archive); source = Safe(source);
+                if (archive != null) archive = Safe(archive);
+                source = Safe(source);
                 string game = Safe(prep.Game), documents = Safe(prep.Documents);
                 string store = Safe(prep.PackageStore);
                 string cache = Safe(Path.Combine(store, "local-packages"));
                 target = Safe(Path.Combine(cache, id));
                 if (new[] { game, documents, store }.Any(root =>
-                    Inside(archive, root) || Inside(source, root) || Inside(root, source))
-                    || Inside(archive, source) || Inside(store, game) || Inside(store, documents)
+                    (archive != null && Inside(archive, root)) || Inside(source, root) || Inside(root, source))
+                    || (archive != null && Inside(archive, source)) || Inside(store, game) || Inside(store, documents)
                     || Inside(game, store) || Inside(documents, store))
-                    throw Bad("Выберите отдельный локальный архив и папку вне игры, документов игры и хранилища приложения.");
+                    throw Bad("Выберите папку пакета вне игры, документов игры и хранилища приложения.");
                 using var input = new SelectedFiles(archive, source, profile);
                 input.Verify();
                 string existingParent = ExistingDirectory(cache);
@@ -290,23 +297,23 @@ internal sealed class DazipCacheService
     }
     private sealed class SelectedFiles : IDisposable
     {
-        private readonly string archive, source;
+        private readonly string? archive; private readonly string source;
         private readonly DazipProfile profile;
         private readonly PackageFileSafety.ParentPins pins;
         private FileStream? outer;
         private readonly Dictionary<string, PackageFileSafety.Identity> identities = new(StringComparer.Ordinal);
         internal Dictionary<string, FileStream> Streams { get; } = new(StringComparer.Ordinal);
-        internal SelectedFiles(string archive, string source, DazipProfile profile)
+        internal SelectedFiles(string? archive, string source, DazipProfile profile)
         {
             this.archive = archive; this.source = source; this.profile = profile;
-            pins = new(source, Path.GetDirectoryName(archive)!);
+            pins = archive == null ? new(source) : new(source, Path.GetDirectoryName(archive)!);
             try
             {
                 ExactNames(source, profile.Files);
-                outer = OpenRead(archive);
+                if (archive != null) outer = OpenRead(archive);
                 // The downloaded outer archive may carry Mark-of-the-Web. Its unnamed stream is
                 // verified, never copied or extracted by this service; do not strip/modify ADS.
-                CheckArchive(outer.SafeFileHandle);
+                if (outer != null) CheckArchive(outer.SafeFileHandle);
                 foreach (var f in profile.Files)
                 {
                     var path = Safe(Path.Combine(source, f.Name));
@@ -319,8 +326,8 @@ internal sealed class DazipCacheService
         }
         internal void Verify()
         {
-            pins.Verify(); _ = Safe(archive); CheckArchive(outer!.SafeFileHandle);
-            CheckBytes(outer, profile.ArchiveBytes, profile.ArchiveSha256, Magic(profile.Format));
+            pins.Verify(); if (archive != null) { _ = Safe(archive); CheckArchive(outer!.SafeFileHandle);
+            CheckBytes(outer, profile.ArchiveBytes, profile.ArchiveSha256, Magic(profile.Format)); }
             ExactNames(source, profile.Files);
             foreach (var f in profile.Files)
             {

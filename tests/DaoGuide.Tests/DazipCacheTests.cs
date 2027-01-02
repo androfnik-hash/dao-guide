@@ -58,6 +58,12 @@ static class DazipCacheTests
             "DAZIP profiles contain exact 3 local archives and 30 distinct module IDs");
         check(new DazipCacheService(prep).Preview(id,archive,source).State==DazipCacheState.Blocked,
             "DAZIP production refuses test profile");
+        check(svc.PreviewPrepared(id,source).State==DazipCacheState.Ready && !Directory.Exists(cacheRoot),"DAZIP prepared source without outer archive read-only");
+        check(svc.CachePrepared(id,source,false).State==DazipCacheState.Blocked && !Directory.Exists(cacheRoot),"DAZIP prepared no approval no writes");
+        File.WriteAllText(Path.Combine(source,"extra.txt"),"extra");
+        check(svc.PreviewPrepared(id,source).State==DazipCacheState.Blocked,"DAZIP prepared extra source rejected"); File.Delete(Path.Combine(source,"extra.txt"));
+        File.Delete(input);
+        check(svc.PreviewPrepared(id,source).State==DazipCacheState.Blocked,"DAZIP prepared missing source rejected"); File.WriteAllBytes(input,bytes);
         var preview=svc.Preview(id,archive,source);
         check(preview.State==DazipCacheState.Ready && preview.Target==target && preview.Files.Count==1
             && !Directory.Exists(cacheRoot),"DAZIP preview read-only exact files");
@@ -171,5 +177,16 @@ static class DazipCacheTests
         File.Delete(Path.Combine(target,"extra"));File.Delete(Path.Combine(target,name));
         check(svc.Cache(id,archive,source,true).State==DazipCacheState.Blocked && Directory.Exists(target),
             "DAZIP partial cache never overwritten");
+        string preparedStore=Path.Combine(root,"prepared-store"); Directory.CreateDirectory(preparedStore);
+        var preparedSvc=DazipCacheService.ForTests(new Preparation(game,docs,preparedStore,()=>false),profile);
+        File.Delete(archive);
+        File.WriteAllBytes(input,tampered);
+        check(preparedSvc.PreviewPrepared(id,source).State==DazipCacheState.Blocked,"DAZIP prepared same-size wrong hash rejected");
+        File.WriteAllBytes(input,bytes);
+        var preparedCache=preparedSvc.CachePrepared(id,source,true);
+        check(preparedCache.State==DazipCacheState.Cached && File.ReadAllBytes(Path.Combine(preparedCache.Target!,name)).SequenceEqual(bytes) && !File.Exists(archive),"DAZIP prepared exact atomic copy with no archive");
+        check(preparedSvc.CachePrepared(id,source,true).State==DazipCacheState.AlreadyCached,"DAZIP prepared exact repeat no-op");
+        File.WriteAllBytes(Path.Combine(preparedCache.Target!,name),tampered);
+        check(preparedSvc.CachePrepared(id,source,true).State==DazipCacheState.Blocked && File.ReadAllBytes(Path.Combine(preparedCache.Target!,name)).SequenceEqual(tampered),"DAZIP prepared conflicting cache preserved");
     }
 }
